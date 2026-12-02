@@ -1,0 +1,569 @@
+<Window x:Class="AnyFontUnity.UI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:AnyFontUnity.UI.Localization"
+        xmlns:views="clr-namespace:AnyFontUnity.UI.Views"
+        Title="{Binding [App.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+        Icon="pack://application:,,,/Assets/AnyFontUnity.ico"
+        Height="860"
+        Width="1560"
+        MinHeight="620"
+        MinWidth="1140"
+        WindowStartupLocation="CenterScreen"
+        AllowDrop="True"
+        PreviewDragEnter="OnWindowDragEnter"
+        PreviewDragOver="OnWindowDragOver"
+        PreviewDragLeave="OnWindowDragLeave"
+        PreviewDrop="OnWindowDrop"
+        Background="{DynamicResource WindowBgBrush}">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="42"
+                      CornerRadius="0"
+                      GlassFrameThickness="0"
+                      ResizeBorderThickness="6"/>
+    </WindowChrome.WindowChrome>
+
+    <Border BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="Padding" Value="0"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                        <Setter Property="Padding" Value="7"/>
+                        <Setter Property="BorderThickness" Value="0"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
+
+        <Grid Background="{DynamicResource WindowBgBrush}">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="42"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Custom TitleBar -->
+            <Border Grid.Row="0"
+                    Background="{DynamicResource TitleBarBgBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="0,0,0,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left Branding (Vector Obsidian Core Logo) -->
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                        <Viewbox Width="26"
+                                 Height="26"
+                                 Margin="0,0,10,0"
+                                 VerticalAlignment="Center"
+                                 RenderOptions.BitmapScalingMode="HighQuality">
+                            <Canvas Width="512" Height="512" Background="Transparent">
+                                <Rectangle Canvas.Left="20" Canvas.Top="20" Width="472" Height="472" RadiusX="112" RadiusY="112">
+                                    <Rectangle.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#1E2432" Offset="0"/>
+                                            <GradientStop Color="#0F1219" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Rectangle.Fill>
+                                </Rectangle>
+                                <Rectangle Canvas.Left="24" Canvas.Top="24" Width="464" Height="464" RadiusX="108" RadiusY="108"
+                                           Fill="Transparent" Stroke="#3B4863" StrokeThickness="7"/>
+
+                                <Polygon Points="256,84 405,170 256,256 107,170">
+                                    <Polygon.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#33456B" Offset="0"/>
+                                            <GradientStop Color="#222E48" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Polygon.Fill>
+                                </Polygon>
+                                <Polygon Points="107,170 256,256 256,428 107,342">
+                                    <Polygon.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#1A2236" Offset="0"/>
+                                            <GradientStop Color="#121826" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Polygon.Fill>
+                                </Polygon>
+                                <Polygon Points="405,170 405,342 256,428 256,256">
+                                    <Polygon.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                            <GradientStop Color="#25395E" Offset="0"/>
+                                            <GradientStop Color="#18253F" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Polygon.Fill>
+                                </Polygon>
+
+                                <Polygon Points="256,84 405,170 405,342 256,428 107,342 107,170"
+                                         Fill="Transparent" Stroke="#B83B82F6" StrokeThickness="8" StrokeLineJoin="Round"/>
+                                <Path Data="M 107,170 L 256,256 L 405,170 M 256,256 L 256,428"
+                                      Stroke="#5793C5FD" StrokeThickness="6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+
+                                <Polygon Points="204,284 308,284 320,320 192,320">
+                                    <Polygon.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#34D399" Offset="0"/>
+                                            <GradientStop Color="#10B981" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Polygon.Fill>
+                                </Polygon>
+                                <Polygon Points="236,154 256,154 256,214 202,354 156,354" Fill="#F8FAFC"/>
+                                <Polygon Points="256,154 276,154 356,354 310,354 256,214">
+                                    <Polygon.Fill>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#60A5FA" Offset="0"/>
+                                            <GradientStop Color="#2563EB" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Polygon.Fill>
+                                </Polygon>
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="{Binding [App.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="13.5"
+                                   FontWeight="Bold"
+                                   VerticalAlignment="Center"/>
+                        <Border Margin="10,0,0,0"
+                                Padding="7,2"
+                                CornerRadius="5"
+                                Background="{DynamicResource SurfaceBgBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{Binding AppVersionText}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextMutedBrush}"/>
+                        </Border>
+                        <Button Margin="8,0,0,0"
+                                Visibility="{Binding HasAvailableUpdate, Converter={StaticResource BoolToVis}}"
+                                Command="{Binding CheckAndOpenUpdatesCommand}"
+                                ToolTip="{Binding [TitleBar.UpdateTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                VerticalAlignment="Center"
+                                Cursor="Hand">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="PillBorder"
+                                            Padding="9,3"
+                                            CornerRadius="6"
+                                            Background="{DynamicResource SuccessBgBrush}"
+                                            BorderBrush="{DynamicResource SuccessBrush}"
+                                            BorderThickness="1">
+                                        <TextBlock Text="{Binding TitleBarUpdateButtonText}"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource SuccessBrush}"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="PillBorder" Property="Opacity" Value="0.88"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Right Controls -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource TitleBarButtonStyle}"
+                                Command="{Binding CycleThemeCommand}"
+                                Content="{Binding ThemeQuickToggleGlyph}"
+                                FontSize="14"
+                                ToolTip="{Binding [TitleBar.ToggleThemeTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"/>
+                        <Button Style="{StaticResource TitleBarButtonStyle}"
+                                Click="OnMinimizeClick"
+                                Content="—"
+                                FontSize="12"
+                                ToolTip="{Binding [TitleBar.MinimizeTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"/>
+                        <Button x:Name="BtnMaximize"
+                                Style="{StaticResource TitleBarButtonStyle}"
+                                Click="OnMaximizeRestoreClick"
+                                Content="▢"
+                                FontSize="12"
+                                ToolTip="{Binding [TitleBar.MaximizeTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"/>
+                        <Button Style="{StaticResource TitleBarCloseButtonStyle}"
+                                Click="OnCloseClick"
+                                Content="✕"
+                                FontSize="12"
+                                ToolTip="{Binding [TitleBar.CloseTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Main Body: Sidebar + Active Page -->
+            <Grid Grid.Row="1">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="200"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Navigation Sidebar -->
+                <Border Grid.Column="0"
+                        Background="{DynamicResource SidebarBgBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="0,0,1,0"
+                        Padding="12,16">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0" Margin="0,4,0,0">
+                            <!-- Game Library -->
+                            <RadioButton GroupName="MainNav"
+                                         Style="{StaticResource SidebarNavRadioStyle}"
+                                         IsChecked="{Binding IsLibraryActive, Mode=TwoWay}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M4 6H20V18H4V6ZM8 10H16M8 14H13"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                          StrokeThickness="1.7"
+                                          Width="16"
+                                          Height="16"
+                                          Stretch="Uniform"
+                                          Margin="0,0,10,0"/>
+                                    <TextBlock Text="{Binding [Nav.Library], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- Font Scanner (M5.2) -->
+                            <RadioButton GroupName="MainNav"
+                                         Style="{StaticResource SidebarNavRadioStyle}"
+                                         IsChecked="{Binding IsScannerActive, Mode=TwoWay}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M11 4A7 7 0 1 0 11 18A7 7 0 1 0 11 4ZM16.5 16.5L21 21"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                          StrokeThickness="1.7"
+                                          Width="16"
+                                          Height="16"
+                                          Stretch="Uniform"
+                                          Margin="0,0,10,0"/>
+                                    <TextBlock Text="{Binding [Nav.Scanner], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- Font Matcher (M5.3) -->
+                            <RadioButton GroupName="MainNav"
+                                         Style="{StaticResource SidebarNavRadioStyle}"
+                                         IsChecked="{Binding IsMatcherActive, Mode=TwoWay}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M4 5H10V19H4V5ZM14 5H20V19H14V5Z"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                          StrokeThickness="1.7"
+                                          Width="16"
+                                          Height="16"
+                                          Stretch="Uniform"
+                                          Margin="0,0,10,0"/>
+                                    <TextBlock Text="{Binding [Nav.Matcher], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- User Guide -->
+                            <RadioButton GroupName="MainNav"
+                                         Style="{StaticResource SidebarNavRadioStyle}"
+                                         IsChecked="{Binding IsGuideActive, Mode=TwoWay}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M4 5.5A2.5 2.5 0 0 1 6.5 3H12V19H6.5A2.5 2.5 0 0 0 4 21V5.5ZM20 5.5A2.5 2.5 0 0 0 17.5 3H12V19H17.5A2.5 2.5 0 0 1 20 21V5.5Z"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                          StrokeThickness="1.7"
+                                          Width="16"
+                                          Height="16"
+                                          Stretch="Uniform"
+                                          Margin="0,0,10,0"/>
+                                    <TextBlock Text="{Binding [Nav.Guide], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+
+                            <!-- Settings -->
+                            <RadioButton GroupName="MainNav"
+                                         Style="{StaticResource SidebarNavRadioStyle}"
+                                         IsChecked="{Binding IsSettingsActive, Mode=TwoWay}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M12 8.5A3.5 3.5 0 1 0 12 15.5A3.5 3.5 0 1 0 12 8.5ZM19.4 15A1.6 1.6 0 0 0 19.7 16.8L19.8 16.9A2 2 0 1 1 17 19.7L16.9 19.6A1.6 1.6 0 0 0 15 19.9A1.6 1.6 0 0 0 14 21.3V21.5A2 2 0 1 1 10 21.5V21.4A1.6 1.6 0 0 0 9 20A1.6 1.6 0 0 0 7.2 20.3L7.1 20.4A2 2 0 1 1 4.3 17.6L4.4 17.5A1.6 1.6 0 0 0 4.1 15.7A1.6 1.6 0 0 0 2.7 14.7H2.5A2 2 0 1 1 2.5 10.7H2.6A1.6 1.6 0 0 0 4 9.7A1.6 1.6 0 0 0 3.7 7.9L3.6 7.8A2 2 0 1 1 6.4 5L6.5 5.1A1.6 1.6 0 0 0 8.3 4.8H8.4A1.6 1.6 0 0 0 9.4 3.4V3.2A2 2 0 1 1 13.4 3.2V3.3A1.6 1.6 0 0 0 14.4 4.7A1.6 1.6 0 0 0 16.2 4.4L16.3 4.3A2 2 0 1 1 19.1 7.1L19 7.2A1.6 1.6 0 0 0 19.3 9V9.1A1.6 1.6 0 0 0 20.7 10.1H20.9A2 2 0 1 1 20.9 14.1H20.8A1.6 1.6 0 0 0 19.4 15Z"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                          StrokeThickness="1.5"
+                                          Width="16"
+                                          Height="16"
+                                          Stretch="Uniform"
+                                          Margin="0,0,10,0"/>
+                                    <TextBlock Text="{Binding [Nav.Settings], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+                        </StackPanel>
+
+                        <!-- Bottom Selected Game Summary & Author Card -->
+                        <StackPanel Grid.Row="1">
+                            <Border Background="{DynamicResource SurfaceElevatedBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="12,10"
+                                    Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding [Nav.SelectedGamePrefix], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextMutedBrush}"/>
+                                    <TextBlock Text="{Binding SelectedGameBannerText}"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               TextWrapping="Wrap"
+                                               Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Author Card: Sh4r + Bug Report (Discord) + Source Code (GitHub) -->
+                            <Border Background="{DynamicResource SurfaceElevatedBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="10,9">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="28"
+                                                 Height="28"
+                                                 SnapsToDevicePixels="True"
+                                                 RenderOptions.BitmapScalingMode="HighQuality"
+                                                 Margin="0,0,9,0">
+                                            <Ellipse.Fill>
+                                                <ImageBrush ImageSource="pack://application:,,,/Assets/author_avatar.png"
+                                                            Stretch="UniformToFill"/>
+                                            </Ellipse.Fill>
+                                        </Ellipse>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Sh4r"
+                                                       FontSize="12.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock Text="{Binding [Author.RoleLabel], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                       FontSize="10.5"
+                                                       Foreground="{DynamicResource TextMutedBrush}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+
+                                    <Border Height="1"
+                                            Background="{DynamicResource BorderSubtleBrush}"
+                                            Margin="0,8,0,6"/>
+
+                                    <Button Style="{StaticResource SidebarLinkButtonStyle}"
+                                            Command="{Binding OpenBugReportCommand}"
+                                            ToolTip="{Binding [Author.ReportBugTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                            Margin="0,0,0,2">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding [Author.ReportBug], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                       VerticalAlignment="Center"/>
+                                            <Image Grid.Column="1"
+                                                   Source="pack://application:,,,/Assets/icon_discord.png"
+                                                   Width="18"
+                                                   Height="18"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                   VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Button>
+
+                                    <Button Style="{StaticResource SidebarLinkButtonStyle}"
+                                            Command="{Binding OpenGitHubCommand}"
+                                            ToolTip="{Binding [Author.SourceCodeTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="{Binding [Author.SourceCode], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                       Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                       VerticalAlignment="Center"/>
+                                            <Image Grid.Column="1"
+                                                   Source="pack://application:,,,/Assets/icon_github.png"
+                                                   Width="18"
+                                                   Height="18"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                   VerticalAlignment="Center"/>
+                                        </Grid>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Page Content Region -->
+                <Grid Grid.Column="1" Margin="16,14">
+                    <views:GameLibraryView DataContext="{Binding GameLibrary}"
+                                           Visibility="{Binding DataContext.IsLibraryActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+
+                    <views:FontScannerView DataContext="{Binding FontScannerVm}"
+                                           Visibility="{Binding DataContext.IsScannerActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+
+                    <views:FontMatcherView DataContext="{Binding FontMatcherVm}"
+                                           Visibility="{Binding DataContext.IsMatcherActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+
+                    <views:GuideView Visibility="{Binding IsGuideActive, Converter={StaticResource BoolToVis}}"/>
+
+                    <views:SettingsView DataContext="{Binding SettingsVm}"
+                                        Visibility="{Binding DataContext.IsSettingsActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                </Grid>
+
+                <!-- Drag and Drop Overlay -->
+                <Border Grid.ColumnSpan="2"
+                        Background="{DynamicResource DropOverlayBgBrush}"
+                        Visibility="{Binding IsDragOver, Converter={StaticResource BoolToVis}}"
+                        IsHitTestVisible="False">
+                    <Border Background="{DynamicResource SurfaceBgBrush}"
+                            BorderBrush="{DynamicResource AccentBrush}"
+                            BorderThickness="2"
+                            CornerRadius="16"
+                            Padding="40,32"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            MaxWidth="460">
+                        <StackPanel HorizontalAlignment="Center">
+                            <TextBlock Text="{Binding [App.DragDropTitle], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                       FontSize="20"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       HorizontalAlignment="Center"/>
+                            <TextBlock Text="{Binding [App.DragDropHint], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                       FontSize="13.5"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       TextWrapping="Wrap"
+                                       TextAlignment="Center"
+                                       Margin="0,10,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </Border>
+
+                <!-- Bottom-Right Toast Notification Overlay -->
+                <ItemsControl Grid.Column="1"
+                              ItemsSource="{Binding Toasts}"
+                              HorizontalAlignment="Right"
+                              VerticalAlignment="Bottom"
+                              Margin="0,0,20,18">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border MinWidth="280"
+                                    MaxWidth="420"
+                                    Margin="0,8,0,0"
+                                    Padding="14,11"
+                                    CornerRadius="10"
+                                    Background="{DynamicResource SurfaceElevatedBrush}"
+                                    BorderThickness="1.5">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderBrush" Value="{DynamicResource InfoBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Kind}" Value="Success">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Kind}" Value="Warning">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Kind}" Value="Error">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <Border Grid.Column="0"
+                                            Width="22"
+                                            Height="22"
+                                            CornerRadius="6"
+                                            Margin="0,0,10,0"
+                                            VerticalAlignment="Top">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="{DynamicResource InfoBgBrush}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Kind}" Value="Success">
+                                                        <Setter Property="Background" Value="{DynamicResource SuccessBgBrush}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Kind}" Value="Warning">
+                                                        <Setter Property="Background" Value="{DynamicResource WarningBgBrush}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding Kind}" Value="Error">
+                                                        <Setter Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding BadgeText}"
+                                                   FontSize="11"
+                                                   FontWeight="Bold"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource InfoBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Kind}" Value="Success">
+                                                            <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Kind}" Value="Warning">
+                                                            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Kind}" Value="Error">
+                                                            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Border>
+
+                                    <TextBlock Grid.Column="1"
+                                               Text="{Binding Text}"
+                                               FontSize="12.5"
+                                               TextWrapping="Wrap"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+
+                                    <Button Grid.Column="2"
+                                            Style="{StaticResource ToastCloseButtonStyle}"
+                                            Content="✕"
+                                            Margin="10,0,0,0"
+                                            Command="{Binding DataContext.DismissToastCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}"/>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,261 @@
+<UserControl x:Class="AnyFontUnity.UI.Views.GuideView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:AnyFontUnity.UI.Localization">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,10,0">
+        <StackPanel HorizontalAlignment="Stretch">
+            <!-- Header -->
+            <TextBlock Text="{Binding [Guide.Header], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                       FontSize="22"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+            <TextBlock Text="{Binding [Guide.Subheader], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                       FontSize="13"
+                       Foreground="{DynamicResource TextMutedBrush}"
+                       Margin="0,4,0,18"
+                       TextWrapping="Wrap"/>
+
+            <!-- Quick 4-Step Workflow -->
+            <TextBlock Text="{Binding [Guide.WorkflowTitle], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                       FontSize="15.5"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Margin="0,0,0,10"/>
+
+            <UniformGrid Columns="2" Margin="0,0,-12,18">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,12,12">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [Guide.Step1.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="14"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource InfoBrush}"/>
+                        <TextBlock Text="{Binding [Guide.Step1.Desc], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"
+                                   Margin="0,6,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,12,12">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [Guide.Step2.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="14"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource InfoBrush}"/>
+                        <TextBlock Text="{Binding [Guide.Step2.Desc], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"
+                                   Margin="0,6,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,12,0">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [Guide.Step3.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="14"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource InfoBrush}"/>
+                        <TextBlock Text="{Binding [Guide.Step3.Desc], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"
+                                   Margin="0,6,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,12,0">
+                    <StackPanel>
+                        <TextBlock Text="{Binding [Guide.Step4.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="14"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource SuccessBrush}"/>
+                        <TextBlock Text="{Binding [Guide.Step4.Desc], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"
+                                   Margin="0,6,0,0"/>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- Detailed Per-Tab Handbook -->
+            <TextBlock Text="{Binding [Guide.FeaturesTitle], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                       FontSize="15.5"
+                       FontWeight="Bold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       Margin="0,0,0,10"/>
+
+            <!-- 1. Game Library Handbook -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12" Padding="18,14">
+                <StackPanel>
+                    <TextBlock Text="{Binding [Guide.Tab.Library.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="14.5"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource InfoBrush}"/>
+                    <TextBlock Text="{Binding [Guide.Tab.Library.Buttons], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               LineHeight="20"
+                               Margin="0,8,0,10"/>
+                    <Border CornerRadius="8"
+                            Padding="12,9"
+                            Background="{DynamicResource WarningBgBrush}"
+                            BorderBrush="{DynamicResource WarningBrush}"
+                            BorderThickness="1">
+                        <TextBlock Text="{Binding [Guide.Tab.Library.RemoveNote], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource WarningBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- 2. Font Scanner Handbook -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12" Padding="18,14">
+                <StackPanel>
+                    <TextBlock Text="{Binding [Guide.Tab.Scanner.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="14.5"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource InfoBrush}"/>
+                    <TextBlock Text="{Binding [Guide.Tab.Scanner.Buttons], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               LineHeight="20"
+                               Margin="0,8,0,10"/>
+                    <Border CornerRadius="8"
+                            Padding="12,9"
+                            Background="{DynamicResource InfoBgBrush}"
+                            BorderBrush="{DynamicResource InfoBrush}"
+                            BorderThickness="1">
+                        <TextBlock Text="{Binding [Guide.Tab.Scanner.Note], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource InfoBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- 3. Font Matcher Handbook -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12" Padding="18,14">
+                <StackPanel>
+                    <TextBlock Text="{Binding [Guide.Tab.Matcher.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="14.5"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource InfoBrush}"/>
+                    <TextBlock Text="{Binding [Guide.Tab.Matcher.Buttons], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               LineHeight="20"
+                               Margin="0,8,0,10"/>
+                    <Border CornerRadius="8"
+                            Padding="12,9"
+                            Margin="0,0,0,8"
+                            Background="{DynamicResource SuccessBgBrush}"
+                            BorderBrush="{DynamicResource SuccessBrush}"
+                            BorderThickness="1">
+                        <TextBlock Text="{Binding [Guide.Tab.Matcher.ScaleNote], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource SuccessBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"/>
+                    </Border>
+                    <Border CornerRadius="8"
+                            Padding="12,9"
+                            Margin="0,0,0,8"
+                            Background="{DynamicResource InfoBgBrush}"
+                            BorderBrush="{DynamicResource InfoBrush}"
+                            BorderThickness="1">
+                        <TextBlock Text="{Binding [Guide.Tab.Matcher.RegionNote], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource InfoBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"/>
+                    </Border>
+                    <Border CornerRadius="8"
+                            Padding="12,9"
+                            Background="{DynamicResource WarningBgBrush}"
+                            BorderBrush="{DynamicResource WarningBrush}"
+                            BorderThickness="1">
+                        <TextBlock Text="{Binding [Guide.Tab.Matcher.FallbackNote], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource WarningBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- 4. Settings & Reset Handbook -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16" Padding="18,14">
+                <StackPanel>
+                    <TextBlock Text="{Binding [Guide.Tab.Settings.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="14.5"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource InfoBrush}"/>
+                    <TextBlock Text="{Binding [Guide.Tab.Settings.Sections], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               LineHeight="20"
+                               Margin="0,8,0,10"/>
+                    <Border CornerRadius="8"
+                            Padding="12,9"
+                            Background="{DynamicResource DangerBgBrush}"
+                            BorderBrush="{DynamicResource DangerBrush}"
+                            BorderThickness="1">
+                        <TextBlock Text="{Binding [Guide.Tab.Settings.ResetWarning], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource DangerBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- General Safety Tips -->
+            <Border Style="{StaticResource CardBorderStyle}"
+                    Background="{DynamicResource SurfaceElevatedBrush}"
+                    Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="{Binding [Guide.TipsTitle], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="14.5"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               Margin="0,0,0,10"/>
+                    <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,6">
+                        <Run Text="• "/><Run Text="{Binding [Guide.Tip1], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"/>
+                    </TextBlock>
+                    <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,6">
+                        <Run Text="• "/><Run Text="{Binding [Guide.Tip2], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"/>
+                    </TextBlock>
+                    <TextBlock FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap">
+                        <Run Text="• "/><Run Text="{Binding [Guide.Tip3], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"/>
+                    </TextBlock>
+                </StackPanel>
+            </Border>
+
+            <Button Content="{Binding [Guide.GoToLibraryButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                    Style="{StaticResource PrimaryButtonStyle}"
+                    Command="{Binding NavigateLibraryCommand}"
+                    HorizontalAlignment="Left"
+                    Margin="0,0,0,8"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

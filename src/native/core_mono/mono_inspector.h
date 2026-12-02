@@ -1,0 +1,158 @@
+#pragma once
+
+#include <atomic>
+#include <mutex>
+#include <string>
+#include <unordered_set>
+
+#include "afu_contracts.h"
+#include "afu_logger.h"
+#include "mono_api.h"
+
+namespace afu::mono {
+
+struct ResolvedMonoUnityMembers {
+    void* klassObject = nullptr;
+    void* mObjectGetName = nullptr;
+    void* mObjectSetName = nullptr;
+    void* mObjectSetHideFlags = nullptr;
+
+    void* klassFontEngine = nullptr;
+    void* mFontEngineInitialize = nullptr;
+
+    void* klassMaterial = nullptr;
+    void* mMaterialGetShader = nullptr;
+    void* mMaterialSetShader = nullptr;
+    void* mMaterialCtorClone = nullptr;
+    void* mMaterialHasProperty = nullptr;
+    void* mMaterialGetFloat = nullptr;
+    void* mMaterialSetFloat = nullptr;
+    void* mMaterialGetColor = nullptr;
+    void* mMaterialSetColor = nullptr;
+    void* mMaterialGetTexture = nullptr;
+    void* mMaterialSetTexture = nullptr;
+    void* mMaterialIsKeywordEnabled = nullptr;
+    void* mMaterialEnableKeyword = nullptr;
+
+    void* klassTmpText = nullptr;
+    void* mTmpTextGetFont = nullptr;
+    void* mTmpTextSetFont = nullptr;
+    void* mTmpTextGetText = nullptr;
+    void* mTmpTextGetColor = nullptr;
+    void* mTmpTextGetSharedMaterial = nullptr;
+    void* mTmpTextSetSharedMaterial = nullptr;
+    void* mTmpTextSetFontMaterial = nullptr;
+    void* mTmpTextSetAllDirty = nullptr;
+    void* mTmpTextForceMeshUpdate2 = nullptr;
+    void* mTmpTextForceMeshUpdate0 = nullptr;
+
+    void* klassTextMeshProUGUI = nullptr;
+    void* mUguiOnEnable = nullptr;
+    void* mUguiAwake = nullptr;
+    void* mUguiOnPreRenderCanvas = nullptr;
+    void* mUguiUpdateMaterial = nullptr;
+
+    void* klassTextMeshPro = nullptr;
+    void* mTmp3dOnEnable = nullptr;
+    void* mTmp3dAwake = nullptr;
+    void* mTmp3dOnPreRenderObject = nullptr;
+    void* mTmp3dUpdateMaterial = nullptr;
+
+    void* klassTmpFontAsset = nullptr;
+    void* mTmpFontReadDef = nullptr;
+
+    void* klassTextCoreFontAsset = nullptr;
+    void* mTextCoreFontReadDef = nullptr;
+    void* klassTextCoreSettings = nullptr;
+    void* mTextCoreSettingsGetDefaultFont = nullptr;
+    void* mTextCoreSettingsSetDefaultFont = nullptr;
+
+    void* klassUiElementsTextUtilities = nullptr;
+    void* mUitkGetFontAsset = nullptr;
+
+    void* klassTmpSettings = nullptr;
+    void* mTmpSettingsGetInstance = nullptr;
+    void* mTmpSettingsGetDefaultFont = nullptr;
+    void* mTmpSettingsSetDefaultFont = nullptr;
+    void* mTmpSettingsGetFallbackFonts = nullptr;
+
+    void* klassUiText = nullptr;
+    void* mUiTextOnEnable = nullptr;
+    void* mUiTextOnPopulateMesh = nullptr;
+    void* mUiTextGetFont = nullptr;
+    void* mUiTextSetFont = nullptr;
+    void* mUiTextGetFontSize = nullptr;
+    void* mUiTextSetFontSize = nullptr;
+    void* mUiTextGetLineSpacing = nullptr;
+    void* mUiTextSetLineSpacing = nullptr;
+    void* mUiTextGetResizeBestFit = nullptr;
+    void* mUiTextGetResizeMinSize = nullptr;
+    void* mUiTextSetResizeMinSize = nullptr;
+    void* mUiTextGetResizeMaxSize = nullptr;
+    void* mUiTextSetResizeMaxSize = nullptr;
+    void* mUiTextSetAllDirty = nullptr;
+    void* mUiTextFontTextureChanged = nullptr;
+
+    void* klassTextMesh = nullptr;
+    void* mTextMeshGetFont = nullptr;
+    void* mTextMeshSetFont = nullptr;
+    void* mTextMeshSetText = nullptr;
+    void* mTextMeshGetFontSize = nullptr;
+    void* mTextMeshSetFontSize = nullptr;
+    void* mTextMeshGetCharSize = nullptr;
+    void* mTextMeshSetCharSize = nullptr;
+    void* mTextMeshGetLineSpacing = nullptr;
+    void* mTextMeshSetLineSpacing = nullptr;
+
+    void* klassFont = nullptr;
+    void* mFontGetFontSize = nullptr;
+    void* mFontGetLineHeight = nullptr;
+    void* mFontGetMaterial = nullptr;
+
+    void* klassTexture = nullptr;
+    void* mTextureGetWidth = nullptr;
+    void* mTextureGetHeight = nullptr;
+};
+
+class MonoRuntimeInspector {
+public:
+    void Initialize(
+        const MonoApi* api,
+        const ResolvedMonoUnityMembers* members,
+        afu::Logger* logger,
+        std::wstring inspectJsonPath,
+        std::string processName);
+
+    void ScanTmpSettingsOnce();
+    void OnTmpTextComponent(void* textComponent);
+    void OnTmpFontAsset(void* fontAsset, const char* defaultEngine);
+    void OnLegacyUiTextComponent(void* uiText);
+    void OnLegacyTextMeshComponent(void* textMesh);
+    void OnLegacyFont(void* fontObj);
+
+    const ResolvedMonoUnityMembers* Members() const { return members_; }
+    const MonoApi* Api() const { return api_; }
+
+private:
+    bool TryMarkPtrSeen(void* ptr);
+    bool RecordDetectedFont(afu::DetectedRuntimeFont font);
+    std::string ReadObjectName(void* obj) const;
+    std::string ReadMaterialShaderName(void* materialObj) const;
+    int ReadListCount(void* listObj) const;
+    void InspectFontAssetMetadata(void* fontAsset, const char* defaultEngine, afu::DetectedRuntimeFont& outFont) const;
+
+    const MonoApi* api_ = nullptr;
+    const ResolvedMonoUnityMembers* members_ = nullptr;
+    afu::Logger* logger_ = nullptr;
+    std::wstring inspectJsonPath_;
+
+    std::mutex mutex_;
+    std::atomic<bool> settingsScanned_{false};
+    std::unordered_set<void*> seenPtrs_;
+    std::unordered_set<std::string> seenKeys_;
+    afu::InspectReport report_;
+};
+
+void ResolveMonoUnityMembers(const MonoApi& api, ResolvedMonoUnityMembers& out, afu::Logger& logger);
+
+} // namespace afu::mono

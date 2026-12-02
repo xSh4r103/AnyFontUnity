@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E2432"/>
+      <stop offset="100%" stop-color="#0F1219"/>
+    </linearGradient>
+    <linearGradient id="cubeTop1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#33456B"/>
+      <stop offset="100%" stop-color="#222E48"/>
+    </linearGradient>
+    <linearGradient id="cubeLeft1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1A2236"/>
+      <stop offset="100%" stop-color="#121826"/>
+    </linearGradient>
+    <linearGradient id="cubeRight1" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#25395E"/>
+      <stop offset="100%" stop-color="#18253F"/>
+    </linearGradient>
+    <linearGradient id="blueLeg1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="mintBar1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Squircle Background -->
+  <rect x="20" y="20" width="472" height="472" rx="112" fill="url(#bg1)"/>
+  <rect x="24" y="24" width="464" height="464" rx="108" fill="none" stroke="#3B4863" stroke-width="7"/>
+
+  <!-- Isometric 3D Cube (Center 256, 256, R=172) -->
+  <polygon points="256,84 405,170 256,256 107,170" fill="url(#cubeTop1)"/>
+  <polygon points="107,170 256,256 256,428 107,342" fill="url(#cubeLeft1)"/>
+  <polygon points="405,170 405,342 256,428 256,256" fill="url(#cubeRight1)"/>
+
+  <polygon points="256,84 405,170 405,342 256,428 107,342 107,170"
+           fill="none" stroke="#3B82F6" stroke-opacity="0.72" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M107,170 L256,256 L405,170 M256,256 L256,428"
+        fill="none" stroke="#93C5FD" stroke-opacity="0.34" stroke-width="6" stroke-linecap="round"/>
+
+  <!-- Bold Geometric Split-Tone "A" -->
+  <polygon points="204,284 308,284 320,320 192,320" fill="url(#mintBar1)"/>
+  <polygon points="236,154 256,154 256,214 202,354 156,354" fill="#F8FAFC"/>
+  <polygon points="256,154 276,154 356,354 310,354 256,214" fill="url(#blueLeg1)"/>
+</svg>

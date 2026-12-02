@@ -1,0 +1,44 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Neutral Obsidian / Zinc Dark Palette -->
+    <SolidColorBrush x:Key="WindowBgBrush" Color="#0D0D0F"/>
+    <SolidColorBrush x:Key="SidebarBgBrush" Color="#111114"/>
+    <SolidColorBrush x:Key="TitleBarBgBrush" Color="#09090B"/>
+    <SolidColorBrush x:Key="SurfaceBgBrush" Color="#18181B"/>
+    <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#222227"/>
+    <SolidColorBrush x:Key="SurfaceElevatedBrush" Color="#1E1E22"/>
+    <SolidColorBrush x:Key="InputBgBrush" Color="#111114"/>
+    <SolidColorBrush x:Key="BadgeBgBrush" Color="#27272A"/>
+
+    <!-- Neutral Borders -->
+    <SolidColorBrush x:Key="BorderSubtleBrush" Color="#26262B"/>
+    <SolidColorBrush x:Key="BorderStrongBrush" Color="#3B3B42"/>
+
+    <!-- Typography -->
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F4F4F5"/>
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#D4D4D8"/>
+    <SolidColorBrush x:Key="TextMutedBrush" Color="#8E8E98"/>
+
+    <!-- Clean Neutral Accent -->
+    <SolidColorBrush x:Key="AccentBrush" Color="#3B82F6"/>
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#2563EB"/>
+    <SolidColorBrush x:Key="AccentPressedBrush" Color="#1D4ED8"/>
+    <SolidColorBrush x:Key="AccentSoftBgBrush" Color="#1D2433"/>
+    <SolidColorBrush x:Key="AccentForegroundBrush" Color="#FFFFFF"/>
+
+    <!-- Semantic Status -->
+    <SolidColorBrush x:Key="SuccessBrush" Color="#34D399"/>
+    <SolidColorBrush x:Key="SuccessBgBrush" Color="#132922"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="#FBBF24"/>
+    <SolidColorBrush x:Key="WarningBgBrush" Color="#2C2212"/>
+    <SolidColorBrush x:Key="DangerBrush" Color="#F87171"/>
+    <SolidColorBrush x:Key="DangerHoverBrush" Color="#DC2626"/>
+    <SolidColorBrush x:Key="DangerBgBrush" Color="#2D161A"/>
+    <SolidColorBrush x:Key="InfoBrush" Color="#60A5FA"/>
+    <SolidColorBrush x:Key="InfoBgBrush" Color="#182235"/>
+
+    <!-- Overlays & Scrollbars -->
+    <SolidColorBrush x:Key="DropOverlayBgBrush" Color="#CC09090B"/>
+    <SolidColorBrush x:Key="ScrollThumbBrush" Color="#34343B"/>
+    <SolidColorBrush x:Key="ScrollThumbHoverBrush" Color="#4E4E58"/>
+</ResourceDictionary>

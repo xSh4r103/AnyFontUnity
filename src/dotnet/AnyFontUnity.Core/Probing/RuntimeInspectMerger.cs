@@ -1,0 +1,301 @@
+using AnyFontUnity.Core.Contracts;
+using AnyFontUnity.Core.Detection;
+using AnyFontUnity.Core.Extraction;
+
+namespace AnyFontUnity.Core.Probing;
+
+/// <summary>
+/// Summary of merging a runtime <c>inspect.json</c> report into the local <c>cache/&lt;GameId&gt;/</c> store.
+/// </summary>
+public sealed record RuntimeMergeSummary(
+    FontCacheManifest Manifest,
+    int TotalRuntimeFonts,
+    int EnrichedExistingCount,
+    int AddedRuntimeOnlyCount,
+    int LinkedTtfCount);
+
+/// <summary>
+/// Tier-2 cache merger combining runtime <see cref="InspectReport"/> observations with static
+/// <see cref="FontCacheManifest"/> entries (or synthesizing a new cache manifest for encrypted games).
+/// </summary>
+public static class RuntimeInspectMerger
+{
+    public static RuntimeMergeSummary MergeFromInspectFile(
+        UnityGameInfo gameInfo,
+        string inspectJsonPath,
+        string cacheRootDir)
+    {
+        ArgumentNullException.ThrowIfNull(gameInfo);
+        ArgumentException.ThrowIfNullOrWhiteSpace(inspectJsonPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheRootDir);
+
+        InspectReport report = ContractSerializer.ReadInspectReport(inspectJsonPath);
+        return MergeIntoCache(gameInfo, report, cacheRootDir);
+    }
+
+    public static RuntimeMergeSummary MergeIntoCache(
+        UnityGameInfo gameInfo,
+        InspectReport report,
+        string cacheRootDir)
+    {
+        ArgumentNullException.ThrowIfNull(gameInfo);
+        ArgumentNullException.ThrowIfNull(report);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cacheRootDir);
+
+        FontCacheManifest? existingManifest = StaticFontExtractor.TryLoadManifest(cacheRootDir, gameInfo.GameId);
+        List<ExtractedFontEntry> workingFonts = existingManifest?.Fonts.ToList() ?? [];
+        List<string> warnings = existingManifest?.Warnings.ToList() ?? [];
+
+        // Build lookup from cached UnityFont entries containing real .ttf/.otf files for automatic fallback linking.
+        var cachedTtfByNorm = new Dictionary<string, (string RelPath, string OriginalName)>(StringComparer.OrdinalIgnoreCase);
+        foreach (ExtractedFontEntry entry in workingFonts)
+        {
+            if (entry.FontKind == ExtractedFontKind.UnityFont && !string.IsNullOrWhiteSpace(entry.TtfRelativePath))
+            {
+                string key = string.IsNullOrWhiteSpace(entry.NormalizedName)
+                    ? FontNameNormalizer.Normalize(entry.OriginalName)
+                    : entry.NormalizedName;
+                cachedTtfByNorm.TryAdd(key, (entry.TtfRelativePath!, entry.OriginalName));
+            }
+        }
+
+        string gameCacheDir = Path.Combine(cacheRootDir, gameInfo.GameId);
+        string fontsRootDir = Path.Combine(gameCacheDir, "fonts");
+        Directory.CreateDirectory(fontsRootDir);
+
+        int enrichedCount = 0;
+        int addedCount = 0;
+        int linkedTtfCount = 0;
+        int nextFolderOrdinal = ComputeNextOrdinal(workingFonts);
+
+        foreach (DetectedRuntimeFont rt in report.DetectedFonts)
+        {
+            if (string.IsNullOrWhiteSpace(rt.Name) && string.IsNullOrWhiteSpace(rt.NormalizedName))
+            {
+                continue;
+            }
+
+            ExtractedFontKind kind = MapEngineToKind(rt.Engine);
+            string displayName = !string.IsNullOrWhiteSpace(rt.Name) ? rt.Name.Trim() : rt.NormalizedName.Trim();
+            string norm = !string.IsNullOrWhiteSpace(rt.NormalizedName)
+                ? rt.NormalizedName.Trim()
+                : FontNameNormalizer.Normalize(displayName);
+
+            int matchIndex = FindMatchingFontIndex(workingFonts, kind, norm, displayName);
+            if (matchIndex >= 0)
+            {
+                ExtractedFontEntry cur = workingFonts[matchIndex];
+                string? ttfRel = cur.TtfRelativePath;
+                string? srcFontName = cur.SourceFontName;
+                if (ttfRel is null && cachedTtfByNorm.TryGetValue(norm, out var ttfMatch))
+                {
+                    ttfRel = ttfMatch.RelPath;
+                    srcFontName ??= ttfMatch.OriginalName;
+                    linkedTtfCount++;
+                }
+
+                string? shader = !string.IsNullOrWhiteSpace(rt.MaterialShader)
+                    ? rt.MaterialShader.Trim()
+                    : cur.ShaderHint;
+
+                string popMode = !string.IsNullOrWhiteSpace(rt.AtlasMode) &&
+                                 !string.Equals(rt.AtlasMode, "unknown", StringComparison.OrdinalIgnoreCase)
+                    ? NormalizePopulationModeLabel(rt.AtlasMode, cur.AtlasPopulationMode)
+                    : cur.AtlasPopulationMode;
+
+                int effectiveGlyphCount = cur.GlyphCount > 0 ? cur.GlyphCount : rt.GlyphCount;
+                bool isDynamicEmpty = cur.IsDynamicEmpty && rt.GlyphCount <= 0 && ttfRel is null;
+
+                workingFonts[matchIndex] = cur with
+                {
+                    TtfRelativePath = ttfRel,
+                    SourceFontName = srcFontName,
+                    ShaderHint = shader,
+                    AtlasPopulationMode = popMode,
+                    GlyphCount = effectiveGlyphCount,
+                    IsDynamicEmpty = isDynamicEmpty,
+                    DiscoverySource = cur.DiscoverySource == FontDiscoverySource.Runtime
+                        ? FontDiscoverySource.Runtime
+                        : FontDiscoverySource.StaticAndRuntime,
+                    SeenAtRuntime = true,
+                    RuntimePointSize = rt.PointSize > 0 ? rt.PointSize : cur.RuntimePointSize,
+                    RuntimeLineHeight = rt.LineHeight > 0 ? rt.LineHeight : cur.RuntimeLineHeight,
+                    RuntimeGlyphCount = rt.GlyphCount > 0 ? rt.GlyphCount : cur.RuntimeGlyphCount
+                };
+                enrichedCount++;
+            }
+            else
+            {
+                string folderId = $"{nextFolderOrdinal++:D3}_{FontFileHelper.SanitizeFolderSegment(displayName)}";
+                string fontDirRel = Path.Combine("fonts", folderId).Replace('\\', '/');
+                string fontDirAbs = Path.Combine(fontsRootDir, folderId);
+                Directory.CreateDirectory(fontDirAbs);
+
+                string? ttfRel = null;
+                string? srcFontName = null;
+                if (cachedTtfByNorm.TryGetValue(norm, out var ttfMatch))
+                {
+                    ttfRel = ttfMatch.RelPath;
+                    srcFontName = ttfMatch.OriginalName;
+                    linkedTtfCount++;
+                }
+
+                string popMode = NormalizePopulationModeLabel(rt.AtlasMode, "Dynamic");
+                var faceMetrics = new FontFaceMetrics(
+                    FamilyName: displayName,
+                    StyleName: string.Empty,
+                    PointSize: rt.PointSize,
+                    Scale: rt.Scale > 0 ? rt.Scale : 1.0f,
+                    LineHeight: rt.LineHeight,
+                    AscentLine: 0f,
+                    CapLine: 0f,
+                    MeanLine: 0f,
+                    Baseline: 0f,
+                    DescentLine: 0f,
+                    SuperscriptOffset: 0f,
+                    SubscriptOffset: 0f,
+                    UnderlineOffset: 0f,
+                    UnderlineThickness: 0f,
+                    TabWidth: 0f);
+
+                var metrics = new ExtractedFontMetrics(
+                    OriginalName: displayName,
+                    NormalizedName: norm,
+                    FontKind: kind,
+                    Version: "RuntimeInspect",
+                    FaceInfo: faceMetrics,
+                    AtlasInfo: new FontAtlasInfo(0, 0, 0, 0, "Runtime", FontAtlasChannelMode.Unknown, popMode),
+                    Glyphs: [],
+                    Characters: []);
+
+                StaticFontExtractor.WriteMetricsAtomic(Path.Combine(fontDirAbs, "metrics.json"), metrics);
+                string metricsRel = $"{fontDirRel}/metrics.json";
+
+                workingFonts.Add(new ExtractedFontEntry(
+                    Id: folderId,
+                    OriginalName: displayName,
+                    NormalizedName: norm,
+                    FontKind: kind,
+                    SourceAssetFile: "runtime:inspect.json",
+                    PathId: 0,
+                    TtfRelativePath: ttfRel,
+                    AtlasRelativePath: null,
+                    MetricsRelativePath: metricsRel,
+                    AtlasWidth: 0,
+                    AtlasHeight: 0,
+                    GlyphCount: rt.GlyphCount,
+                    CharacterCount: 0,
+                    AtlasPopulationMode: popMode,
+                    IsDynamicEmpty: rt.GlyphCount <= 0 && ttfRel is null,
+                    ShaderHint: string.IsNullOrWhiteSpace(rt.MaterialShader) ? null : rt.MaterialShader.Trim(),
+                    SourceFontName: srcFontName,
+                    DiscoverySource: FontDiscoverySource.Runtime,
+                    SeenAtRuntime: true,
+                    RuntimePointSize: rt.PointSize > 0 ? rt.PointSize : null,
+                    RuntimeLineHeight: rt.LineHeight > 0 ? rt.LineHeight : null,
+                    RuntimeGlyphCount: rt.GlyphCount > 0 ? rt.GlyphCount : null));
+                addedCount++;
+            }
+        }
+
+        List<ExtractedFontEntry> sorted = workingFonts
+            .OrderByDescending(f => f.SeenAtRuntime)
+            .ThenBy(f => f.FontKind)
+            .ThenBy(f => f.OriginalName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var updatedManifest = existingManifest is not null
+            ? existingManifest with
+            {
+                Fonts = sorted,
+                Warnings = warnings,
+                RuntimeProbedAtUtc = now
+            }
+            : new FontCacheManifest(
+                SchemaVersion: ContractConstants.SchemaVersion,
+                GameId: gameInfo.GameId,
+                DisplayName: gameInfo.DisplayName,
+                UnityVersion: gameInfo.UnityVersion.Raw,
+                Backend: gameInfo.Backend.VariantLabel,
+                ScannedAtUtc: now,
+                ScannedAssetFiles: 0,
+                ScannedBundleFiles: 0,
+                ElapsedMilliseconds: 0,
+                IncludeAddressables: true,
+                Fonts: sorted,
+                Warnings: warnings,
+                RuntimeProbedAtUtc: now);
+
+        StaticFontExtractor.SaveManifest(cacheRootDir, updatedManifest);
+
+        return new RuntimeMergeSummary(
+            Manifest: updatedManifest,
+            TotalRuntimeFonts: report.DetectedFonts.Count,
+            EnrichedExistingCount: enrichedCount,
+            AddedRuntimeOnlyCount: addedCount,
+            LinkedTtfCount: linkedTtfCount);
+    }
+
+    private static ExtractedFontKind MapEngineToKind(string? engine) =>
+        (engine ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "textcore" => ExtractedFontKind.TextCore,
+            "legacy" => ExtractedFontKind.UnityFont,
+            _ => ExtractedFontKind.TextMeshPro
+        };
+
+    private static string NormalizePopulationModeLabel(string? rawMode, string fallback) =>
+        (rawMode ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "static" => "Static",
+            "dynamic" => "Dynamic",
+            "dynamicos" => "DynamicOS",
+            _ => string.IsNullOrWhiteSpace(fallback) ? "Dynamic" : fallback
+        };
+
+    private static int FindMatchingFontIndex(
+        IReadOnlyList<ExtractedFontEntry> entries,
+        ExtractedFontKind kind,
+        string normalizedName,
+        string originalName)
+    {
+        for (int i = 0; i < entries.Count; i++)
+        {
+            ExtractedFontEntry e = entries[i];
+            if (e.FontKind != kind) continue;
+            if (!string.IsNullOrEmpty(normalizedName) &&
+                string.Equals(e.NormalizedName, normalizedName, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        for (int i = 0; i < entries.Count; i++)
+        {
+            ExtractedFontEntry e = entries[i];
+            if (e.FontKind != kind) continue;
+            if (string.Equals(e.OriginalName, originalName, StringComparison.OrdinalIgnoreCase))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static int ComputeNextOrdinal(IReadOnlyList<ExtractedFontEntry> entries)
+    {
+        int maxOrdinal = entries.Count;
+        foreach (ExtractedFontEntry entry in entries)
+        {
+            int underscore = entry.Id.IndexOf('_');
+            if (underscore > 0 && int.TryParse(entry.Id[..underscore], out int parsed) && parsed > maxOrdinal)
+            {
+                maxOrdinal = parsed;
+            }
+        }
+
+        return maxOrdinal + 1;
+    }
+}

@@ -1,0 +1,385 @@
+<UserControl x:Class="AnyFontUnity.UI.Views.GameLibraryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="clr-namespace:AnyFontUnity.UI.Localization">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Clean Header & Action Buttons -->
+        <Grid Grid.Row="0" Margin="0,0,0,18">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding [Library.Header], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                           FontSize="22"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                <TextBlock Text="{Binding [Library.Subheader], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                           FontSize="13"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           Margin="0,4,0,0"
+                           TextWrapping="Wrap"/>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="{Binding [Library.AddExeButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        Command="{Binding AddExecutableCommand}"
+                        Margin="0,0,8,0"/>
+                <Button Content="{Binding [Library.AddFolderButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Command="{Binding AddFolderCommand}"
+                        Margin="0,0,8,0"/>
+                <Button Content="{Binding [Library.RefreshAllButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        Command="{Binding RefreshAllCommand}"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Search & Summary Bar -->
+        <Grid Grid.Row="1" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <Grid Grid.Column="0" MaxWidth="460" HorizontalAlignment="Left" Width="460">
+                <TextBox x:Name="TxtSearch"
+                         Style="{StaticResource ModernTextBoxStyle}"
+                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                         Padding="12,8,32,8"/>
+                <TextBlock Text="{Binding [Library.SearchPlaceholder], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                           IsHitTestVisible="False"
+                           VerticalAlignment="Center"
+                           Margin="14,0,34,0"
+                           FontSize="13"
+                           Foreground="{DynamicResource TextMutedBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text, ElementName=TxtSearch}" Value="">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <Button HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Margin="0,0,6,0"
+                        Width="24"
+                        Height="24"
+                        Command="{Binding ClearSearchCommand}"
+                        Visibility="{Binding SearchText, Converter={StaticResource StringNotEmptyToVis}}"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Foreground="{DynamicResource TextMutedBrush}"
+                        Cursor="Hand"
+                        Content="✕"/>
+            </Grid>
+
+            <TextBlock Grid.Column="1"
+                       Text="{Binding LibrarySummaryText}"
+                       VerticalAlignment="Center"
+                       FontSize="12.5"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource TextMutedBrush}"/>
+        </Grid>
+
+        <!-- Main List / Empty States -->
+        <Grid Grid.Row="2">
+            <!-- Empty Library State -->
+            <Border Style="{StaticResource CardBorderStyle}"
+                    Visibility="{Binding ShowEmptyLibraryState, Converter={StaticResource BoolToVis}}"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    MaxWidth="500"
+                    Padding="32,28">
+                <StackPanel HorizontalAlignment="Center">
+                    <Border Width="52"
+                            Height="52"
+                            CornerRadius="12"
+                            Background="{DynamicResource AccentSoftBgBrush}"
+                            HorizontalAlignment="Center"
+                            Margin="0,0,0,14">
+                        <Path Data="M4 6H20M4 12H14M4 18H11M18 13V19M15 16H21"
+                              Stroke="{DynamicResource AccentBrush}"
+                              StrokeThickness="2"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              Width="22"
+                              Height="22"
+                              Stretch="Uniform"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock Text="{Binding [Library.EmptyTitle], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="16.5"
+                               FontWeight="SemiBold"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"/>
+                    <TextBlock Text="{Binding [Library.EmptyDescription], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="13"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               LineHeight="19"
+                               Margin="0,8,0,18"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                        <Button Content="{Binding [Library.AddExeButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                Style="{StaticResource PrimaryButtonStyle}"
+                                Command="{Binding AddExecutableCommand}"
+                                Margin="0,0,10,0"/>
+                        <Button Content="{Binding [Library.AddFolderButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Command="{Binding AddFolderCommand}"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- No Search Match State -->
+            <Border Style="{StaticResource CardBorderStyle}"
+                    Visibility="{Binding ShowNoSearchMatchState, Converter={StaticResource BoolToVis}}"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    MaxWidth="440"
+                    Padding="28,24">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="{Binding [Library.NoMatchTitle], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="16"
+                               FontWeight="SemiBold"
+                               HorizontalAlignment="Center"/>
+                    <TextBlock Text="{Binding [Library.NoMatchDescription], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="13"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               Margin="0,8,0,16"/>
+                    <Button Content="{Binding [Library.ClearSearchButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding ClearSearchCommand}"
+                            HorizontalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Clean Game Cards List -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
+                <ScrollViewer.Style>
+                    <Style TargetType="ScrollViewer">
+                        <Setter Property="Visibility" Value="Visible"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding FilteredGames.Count}" Value="0">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ScrollViewer.Style>
+
+                <ItemsControl ItemsSource="{Binding FilteredGames}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,0,10"
+                                    Padding="18,14"
+                                    CornerRadius="10"
+                                    BorderThickness="1"
+                                    Cursor="Hand">
+                                <Border.InputBindings>
+                                    <MouseBinding MouseAction="LeftClick"
+                                                  Command="{Binding DataContext.SelectGameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                  CommandParameter="{Binding}"/>
+                                </Border.InputBindings>
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}"/>
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Row 1: Title + Studio | Status Pill + Clean Action Bar -->
+                                    <Grid Grid.Row="0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                                            <TextBlock Text="{Binding DisplayName}"
+                                                       FontSize="15.5"
+                                                       FontWeight="SemiBold"/>
+                                            <TextBlock Text=" · "
+                                                       FontSize="13"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding CompanyDisplay}"
+                                                       FontSize="12.5"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+
+                                        <WrapPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <!-- Running Pill -->
+                                            <Border CornerRadius="6"
+                                                    Padding="8,4"
+                                                    Margin="0,2,6,2"
+                                                    Background="{DynamicResource WarningBgBrush}"
+                                                    Visibility="{Binding IsGameRunning, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="{Binding [Badge.Running], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                           FontSize="11.5"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource WarningBrush}"/>
+                                            </Border>
+
+                                            <!-- Patch Status Pill -->
+                                            <Border CornerRadius="6" Padding="9,4" Margin="0,2,8,2">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource BadgeBgBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsPatched}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource SuccessBgBrush}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsMissingOnDisk}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{Binding PatchStatusBadge}" FontSize="11.5" FontWeight="SemiBold">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsPatched}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsMissingOnDisk}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Border>
+
+                                            <Button Content="{Binding [Library.ScanFontsButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                    Style="{StaticResource PrimaryButtonStyle}"
+                                                    Padding="10,5"
+                                                    FontSize="12"
+                                                    Command="{Binding DataContext.ScanGameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    IsEnabled="{Binding CanScanFonts}"
+                                                    Margin="0,2,5,2"/>
+                                            <Button Content="{Binding [Library.ApplyPatchButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                    ToolTip="{Binding ApplyPatchButtonTooltip}"
+                                                    ToolTipService.ShowOnDisabled="True"
+                                                    Style="{StaticResource SuccessButtonStyle}"
+                                                    Padding="10,5"
+                                                    FontSize="12"
+                                                    Command="{Binding DataContext.QuickPatchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    IsEnabled="{Binding CanQuickPatch}"
+                                                    Margin="0,2,5,2"/>
+                                            <Button Content="{Binding [Library.LaunchGameButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                    ToolTip="{Binding [Library.LaunchGameTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Padding="9,5"
+                                                    FontSize="12"
+                                                    Command="{Binding DataContext.LaunchGameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    IsEnabled="{Binding CanLaunchGame}"
+                                                    Margin="0,2,5,2"/>
+                                            <Button Content="{Binding [Library.OpenFolderButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Padding="9,5"
+                                                    FontSize="12"
+                                                    Command="{Binding DataContext.OpenFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    IsEnabled="{Binding CanOpenFolder}"
+                                                    Margin="0,2,5,2"/>
+                                            <Button Content="{Binding [Library.RefreshButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Padding="9,5"
+                                                    FontSize="12"
+                                                    Command="{Binding DataContext.RefreshGameCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Margin="0,2,5,2"/>
+                                            <Button Content="{Binding [Library.RemovePatchButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                    Style="{StaticResource DangerButtonStyle}"
+                                                    Padding="9,5"
+                                                    FontSize="12"
+                                                    Command="{Binding DataContext.RemovePatchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    IsEnabled="{Binding CanRemovePatch}"
+                                                    Margin="0,2,5,2"/>
+                                            <Button Style="{StaticResource GhostIconButtonStyle}"
+                                                    Content="✕"
+                                                    ToolTip="{Binding [Library.RemoveLibraryTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                    Command="{Binding DataContext.RemoveFromLibraryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Margin="0,2,0,2"/>
+                                        </WrapPanel>
+                                    </Grid>
+
+                                    <!-- Row 2: Single Clean Technical Summary Line -->
+                                    <TextBlock Grid.Row="1"
+                                               Text="{Binding MetadataSummaryLine}"
+                                               FontSize="12.5"
+                                               FontWeight="Medium"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               Margin="0,7,0,0"
+                                               TextWrapping="Wrap"/>
+
+                                    <!-- Row 3: Muted Path + Protected Third-party DLL Shield -->
+                                    <Grid Grid.Row="2" Margin="0,5,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBlock Grid.Column="0"
+                                                   Text="{Binding ExecutablePath}"
+                                                   FontFamily="Consolas, Segoe UI"
+                                                   FontSize="11.5"
+                                                   Foreground="{DynamicResource TextMutedBrush}"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Margin="0,0,12,0"/>
+
+                                        <TextBlock Grid.Column="1"
+                                                   Text="{Binding ThirdPartyProtectedBadge}"
+                                                   FontSize="11.5"
+                                                   FontWeight="Medium"
+                                                   Foreground="{DynamicResource WarningBrush}"
+                                                   Visibility="{Binding HasProtectedThirdPartyDlls, Converter={StaticResource BoolToVis}}"/>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

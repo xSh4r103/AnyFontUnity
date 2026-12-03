@@ -112,7 +112,7 @@ Because AnyFontUnity drops an unsigned `winhttp.dll` or `version.dll` proxy into
 
 ## Bug Reports
 
-Click **Report Bug** in the bottom-left author panel to fill out an issue form, optionally attach technical specs and the tail of `afu.log` for a specific game, save a `.txt` report, and submit it on [GitHub Issues](https://github.com/xSh4r103/AnyFontUnity/issues) or Discord (`xSh4r103`).
+Click **Report Bug** in the bottom-left author panel to fill out an issue form, optionally attach technical specs and the tail of `afu.log` for a specific game, save a `.txt` report, and submit it on [GitHub Issues](https://github.com/xSh4r103/AnyFontUnity/issues) or Discord (`sh4r103`).
 
 ## Credits
 

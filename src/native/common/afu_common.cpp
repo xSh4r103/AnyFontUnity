@@ -4,7 +4,7 @@
 namespace afu {
 
 const char* GetBuildVersion() {
-    return "2.0.0-beta.1";
+    return "2.0.0-beta.2";
 }
 
 const char* GetArchName() {

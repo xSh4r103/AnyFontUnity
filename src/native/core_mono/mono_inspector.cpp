@@ -209,6 +209,42 @@ void ResolveMonoUnityMembers(const MonoApi& api, ResolvedMonoUnityMembers& out, 
         out.mTextureGetHeight = api.FindMethod(out.klassTexture, "get_height", 0);
     }
 
+    auto resolveNguiFontClass = [&](const char* className, ResolvedMonoUnityMembers::NguiFontClassMembers& dst) {
+        dst.klass = api.FindClass({"", "NGUI"}, className);
+        if (!dst.klass) {
+            return;
+        }
+        dst.mGetDefaultSize = api.FindMethod(dst.klass, "get_defaultSize", 0);
+        dst.mSetDefaultSize = api.FindMethod(dst.klass, "set_defaultSize", 1);
+        dst.mGetDynamicFont = api.FindMethod(dst.klass, "get_dynamicFont", 0);
+        dst.mSetDynamicFont = api.FindMethod(dst.klass, "set_dynamicFont", 1);
+        dst.mSetAtlas = api.FindMethod(dst.klass, "set_atlas", 1);
+        dst.mSetMaterial = api.FindMethod(dst.klass, "set_material", 1);
+        dst.mMarkAsChanged = api.FindMethod(dst.klass, "MarkAsChanged", 0);
+    };
+
+    resolveNguiFontClass("UIFont", out.nguiFont);
+    resolveNguiFontClass("NGUIFont", out.nguiFontSO);
+
+    out.klassUiLabel = api.FindClass({"", "NGUI"}, "UILabel");
+    if (out.klassUiLabel) {
+        out.mUiLabelOnInit = api.FindMethod(out.klassUiLabel, "OnInit", 0);
+        out.mUiLabelProcessText2 = api.FindMethod(out.klassUiLabel, "ProcessText", 2);
+        out.mUiLabelGetBitmapFont = api.FindMethod(out.klassUiLabel, "get_bitmapFont", 0);
+        out.mUiLabelSetBitmapFont = api.FindMethod(out.klassUiLabel, "set_bitmapFont", 1);
+        if (!out.mUiLabelGetBitmapFont) {
+            out.mUiLabelGetBitmapFont = api.FindMethod(out.klassUiLabel, "get_font", 0);
+        }
+        if (!out.mUiLabelSetBitmapFont) {
+            out.mUiLabelSetBitmapFont = api.FindMethod(out.klassUiLabel, "set_font", 1);
+        }
+        out.mUiLabelGetTrueTypeFont = api.FindMethod(out.klassUiLabel, "get_trueTypeFont", 0);
+        out.mUiLabelSetTrueTypeFont = api.FindMethod(out.klassUiLabel, "set_trueTypeFont", 1);
+        out.mUiLabelGetFontSize = api.FindMethod(out.klassUiLabel, "get_fontSize", 0);
+        out.mUiLabelSetFontSize = api.FindMethod(out.klassUiLabel, "set_fontSize", 1);
+        out.mUiLabelMarkAsChanged = api.FindMethod(out.klassUiLabel, "MarkAsChanged", 0);
+    }
+
     logger.Info("MONO_RESOLVER",
         "Classes: Object=" + PtrToHex(out.klassObject) +
         " TMP_Text=" + PtrToHex(out.klassTmpText) +
@@ -220,7 +256,9 @@ void ResolveMonoUnityMembers(const MonoApi& api, ResolvedMonoUnityMembers& out, 
         " TMP_Settings=" + PtrToHex(out.klassTmpSettings) +
         " UI.Text=" + PtrToHex(out.klassUiText) +
         " TextMesh=" + PtrToHex(out.klassTextMesh) +
-        " Font=" + PtrToHex(out.klassFont));
+        " Font=" + PtrToHex(out.klassFont) +
+        " UIFont=" + PtrToHex(out.nguiFont.klass) +
+        " UILabel=" + PtrToHex(out.klassUiLabel));
 }
 
 void MonoRuntimeInspector::Initialize(
@@ -619,6 +657,52 @@ void MonoRuntimeInspector::OnLegacyFont(void* fontObj) {
         void* e = nullptr;
         if (api_->SafeRuntimeInvoke(members_->mFontGetMaterial, fontObj, nullptr, matObj, e) && !e && matObj) {
             font.material_shader = ReadMaterialShaderName(matObj);
+        }
+    }
+
+    RecordDetectedFont(std::move(font));
+}
+
+void MonoRuntimeInspector::OnNguiFont(void* nguiFontObj) {
+    if (!api_ || !members_ || !nguiFontObj) {
+        return;
+    }
+    ReentrancyGuard guard;
+    if (!guard.active) {
+        return;
+    }
+    const ResolvedMonoUnityMembers::NguiFontClassMembers* ngm = nullptr;
+    if (members_->nguiFont.klass && api_->IsInstanceOf(nguiFontObj, members_->nguiFont.klass)) {
+        ngm = &members_->nguiFont;
+    } else if (members_->nguiFontSO.klass && api_->IsInstanceOf(nguiFontObj, members_->nguiFontSO.klass)) {
+        ngm = &members_->nguiFontSO;
+    } else {
+        return;
+    }
+    if (!TryMarkPtrSeen(nguiFontObj)) {
+        return;
+    }
+
+    afu::DetectedRuntimeFont font;
+    font.name = ReadObjectName(nguiFontObj);
+    font.normalized_name = afu::NormalizeFontName(font.name);
+    font.engine = "ngui";
+    font.atlas_mode = "bitmap";
+    font.scale = 1.0f;
+    font.material_shader = "NGUI UIFont";
+
+    if (ngm->mGetDefaultSize) {
+        void* r = nullptr;
+        void* e = nullptr;
+        if (api_->SafeRuntimeInvoke(ngm->mGetDefaultSize, nguiFontObj, nullptr, r, e) && !e && r) {
+            api_->ReadBoxedNumberAsFloat(r, font.point_size);
+        }
+    }
+    if (ngm->mGetDynamicFont) {
+        void* dynFont = nullptr;
+        void* e = nullptr;
+        if (api_->SafeRuntimeInvoke(ngm->mGetDynamicFont, nguiFontObj, nullptr, dynFont, e) && !e && dynFont) {
+            font.atlas_mode = "dynamic";
         }
     }
 

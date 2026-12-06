@@ -99,6 +99,8 @@ add_library(core_il2cpp SHARED
     core_il2cpp/il2cpp_legacy_patcher.cpp
     core_il2cpp/il2cpp_textcore_patcher.h
     core_il2cpp/il2cpp_textcore_patcher.cpp
+    core_il2cpp/il2cpp_ngui_patcher.h
+    core_il2cpp/il2cpp_ngui_patcher.cpp
 )
 set_target_properties(core_il2cpp PROPERTIES OUTPUT_NAME "afu_core_il2cpp")
 target_link_libraries(core_il2cpp PRIVATE afu_common minhook gdi32)
@@ -124,6 +126,8 @@ add_library(core_mono SHARED
     core_mono/mono_legacy_patcher.cpp
     core_mono/mono_textcore_patcher.h
     core_mono/mono_textcore_patcher.cpp
+    core_mono/mono_ngui_patcher.h
+    core_mono/mono_ngui_patcher.cpp
 )
 set_target_properties(core_mono PROPERTIES OUTPUT_NAME "afu_core_mono")
 target_link_libraries(core_mono PRIVATE afu_common minhook gdi32)

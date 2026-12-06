@@ -534,7 +534,7 @@ public static class StaticFontExtractor
                         EnsureDependencies();
                     }
 
-                    ExtractedFontKind? kind = ResolveAndClassifyScript(manager, afileInst, ptr.FileId, ptr.PathId, scriptKindByPPtr);
+                    ExtractedFontKind? kind = ResolveAndClassifyScript(manager, afileInst, ptr.FileId, ptr.PathId, scriptKindByPPtr, warnings);
                     scriptKindByIndex[(ushort)sIdx] = kind;
                     if (kind is not null)
                     {
@@ -574,7 +574,7 @@ public static class StaticFontExtractor
                         EnsureDependencies();
                     }
 
-                    fontKind = ResolveAndClassifyScript(manager, afileInst, scriptFileId, scriptPathId, scriptKindByPPtr);
+                    fontKind = ResolveAndClassifyScript(manager, afileInst, scriptFileId, scriptPathId, scriptKindByPPtr, warnings);
                 }
 
                 if (fontKind is null)
@@ -586,6 +586,22 @@ public static class StaticFontExtractor
                 {
                     EnsureDependencies();
                     EnsureClassDatabaseLoaded(manager, afile, fallbackUnityVersion);
+                    if (fontKind == ExtractedFontKind.NguiFont)
+                    {
+                        FontCandidate? nguiExtracted = ExtractNguiFontAsset(
+                            manager,
+                            afileInst,
+                            mbInfo,
+                            sourceLabel,
+                            warnings);
+                        if (nguiExtracted is not null)
+                        {
+                            candidates.Add(nguiExtracted);
+                            progress?.Report(new FontScanProgress(stageName, sourceLabel, stageIndex, stageTotal, candidates.Count));
+                        }
+                        continue;
+                    }
+
                     FontCandidate? extracted = ExtractScriptableFontAsset(
                         manager,
                         afileInst,
@@ -612,7 +628,8 @@ public static class StaticFontExtractor
         AssetsFileInstance afileInst,
         int scriptFileId,
         long scriptPathId,
-        Dictionary<(int FileId, long PathId), ExtractedFontKind?> cache)
+        Dictionary<(int FileId, long PathId), ExtractedFontKind?> cache,
+        List<string> warnings)
     {
         var key = (scriptFileId, scriptPathId);
         if (cache.TryGetValue(key, out ExtractedFontKind? cached))
@@ -629,6 +646,10 @@ public static class StaticFontExtractor
                 string cls = ext.baseField["m_ClassName"].IsDummy ? string.Empty : ext.baseField["m_ClassName"].AsString;
                 string ns = ext.baseField["m_Namespace"].IsDummy ? string.Empty : ext.baseField["m_Namespace"].AsString;
                 resolved = ClassifyFontScript(cls, ns);
+                if (resolved is null && string.Equals(cls, "tk2dFontData", StringComparison.Ordinal))
+                {
+                    warnings.Add("Detected 2D Toolkit (tk2dFontData) bitmap font(s); NGUI, TextMeshPro, and Legacy fonts are extracted separately.");
+                }
             }
         }
         catch
@@ -685,7 +706,431 @@ public static class StaticFontExtractor
             return ExtractedFontKind.TextCore;
         }
 
+        if (string.Equals(className, "UIFont", StringComparison.Ordinal) ||
+            string.Equals(className, "NGUIFont", StringComparison.Ordinal))
+        {
+            return ExtractedFontKind.NguiFont;
+        }
+
         return null;
+    }
+
+    private static FontCandidate? ExtractNguiFontAsset(
+        AssetsManager manager,
+        AssetsFileInstance afileInst,
+        AssetFileInfo mbInfo,
+        string sourceLabel,
+        List<string> warnings)
+    {
+        AssetTypeValueField mbField;
+        try
+        {
+            mbField = manager.GetBaseField(afileInst, mbInfo);
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (mbField.IsDummy)
+        {
+            return null;
+        }
+
+        string originalName = ReadStringField(mbField, "m_Name").Trim();
+        if (string.IsNullOrEmpty(originalName) &&
+            TryGet(mbField, "m_GameObject", out AssetTypeValueField goField) &&
+            ReadPPtrField(goField, out int goFileId, out long goPathId) &&
+            goPathId != 0)
+        {
+            try
+            {
+                AssetExternal goExt = manager.GetExtAsset(afileInst, goFileId, goPathId, onlyGetInfo: false);
+                if (!goExt.baseField.IsDummy)
+                {
+                    originalName = ReadStringField(goExt.baseField, "m_Name").Trim();
+                }
+            }
+            catch
+            {
+                // Non-fatal prefab name lookup failure.
+            }
+        }
+
+        int bmSize = 0;
+        int bmBase = 0;
+        int bmWidth = 0;
+        int bmHeight = 0;
+        string spriteName = string.Empty;
+        var glyphs = new List<FontGlyphEntry>();
+        var chars = new List<FontCharacterEntry>();
+
+        if (TryGet(mbField, "mFont", out AssetTypeValueField mFont))
+        {
+            bmSize = ReadIntField(mFont, "mSize", 0);
+            bmBase = ReadIntField(mFont, "mBase", 0);
+            bmWidth = ReadIntField(mFont, "mWidth", 0);
+            bmHeight = ReadIntField(mFont, "mHeight", 0);
+            spriteName = ReadStringField(mFont, "mSpriteName").Trim();
+        }
+
+        if (string.IsNullOrEmpty(originalName))
+        {
+            originalName = !string.IsNullOrEmpty(spriteName) ? spriteName : $"NGUIFont_{mbInfo.PathId}";
+        }
+
+        byte[]? sourceFontBytes = null;
+        string? sourceFontExt = null;
+        string? sourceFontName = null;
+        if (TryGet(mbField, "mDynamicFont", out AssetTypeValueField dynPtr) &&
+            ReadPPtrField(dynPtr, out int dynFileId, out long dynPathId) &&
+            dynPathId != 0)
+        {
+            TryExtractFontFromPPtr(
+                manager,
+                afileInst,
+                dynFileId,
+                dynPathId,
+                out sourceFontBytes,
+                out sourceFontExt,
+                out sourceFontName);
+        }
+
+        int matFileId = 0;
+        long matPathId = 0;
+        if (TryGet(mbField, "mMat", out AssetTypeValueField matPtr))
+        {
+            ReadPPtrField(matPtr, out matFileId, out matPathId);
+        }
+
+        int atlasFileId = 0;
+        long atlasPathId = 0;
+        if (TryGet(mbField, "mAtlas", out AssetTypeValueField atlasPtr))
+        {
+            ReadPPtrField(atlasPtr, out atlasFileId, out atlasPathId);
+        }
+
+        bool hasSpriteData = false;
+        int spX = 0, spY = 0, spW = 0, spH = 0;
+        int padL = 0, padR = 0, padT = 0, padB = 0;
+
+        AssetsFileInstance matLookupFile = afileInst;
+        if (atlasPathId != 0)
+        {
+            try
+            {
+                AssetExternal atlasExt = manager.GetExtAsset(afileInst, atlasFileId, atlasPathId, onlyGetInfo: false);
+                if (!atlasExt.baseField.IsDummy)
+                {
+                    if (matPathId == 0 &&
+                        TryGet(atlasExt.baseField, "material", out AssetTypeValueField atlasMatPtr) &&
+                        ReadPPtrField(atlasMatPtr, out int amF, out long amP) &&
+                        amP != 0)
+                    {
+                        matFileId = amF;
+                        matPathId = amP;
+                        matLookupFile = atlasExt.file;
+                    }
+
+                    if (!string.IsNullOrEmpty(spriteName) &&
+                        TryGet(atlasExt.baseField, "mSprites", out AssetTypeValueField spritesField) &&
+                        TryGet(spritesField, "Array", out AssetTypeValueField spritesArr))
+                    {
+                        AssetTypeValueField? matchedSprite = null;
+                        foreach (AssetTypeValueField sp in spritesArr.Children)
+                        {
+                            string candidateName = ReadStringField(sp, "name");
+                            if (string.Equals(candidateName, spriteName, StringComparison.Ordinal))
+                            {
+                                matchedSprite = sp;
+                                break;
+                            }
+
+                            if (matchedSprite is null &&
+                                string.Equals(candidateName, spriteName, StringComparison.OrdinalIgnoreCase))
+                            {
+                                matchedSprite = sp;
+                            }
+                        }
+
+                        if (matchedSprite is not null)
+                        {
+                            spX = ReadIntField(matchedSprite, "x");
+                            spY = ReadIntField(matchedSprite, "y");
+                            spW = ReadIntField(matchedSprite, "width");
+                            spH = ReadIntField(matchedSprite, "height");
+                            padL = ReadIntField(matchedSprite, "paddingLeft");
+                            padR = ReadIntField(matchedSprite, "paddingRight");
+                            padT = ReadIntField(matchedSprite, "paddingTop");
+                            padB = ReadIntField(matchedSprite, "paddingBottom");
+                            hasSpriteData = spW > 0 && spH > 0;
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore external UIAtlas lookup error.
+            }
+        }
+
+        string? shaderHint = null;
+        int mainTexFileId = 0;
+        long mainTexPathId = 0;
+        if (matPathId != 0)
+        {
+            ResolveMaterialMetadata(
+                manager,
+                matLookupFile,
+                matFileId,
+                matPathId,
+                out shaderHint,
+                out mainTexFileId,
+                out mainTexPathId);
+        }
+
+        byte[]? atlasPngBytes = null;
+        int spriteW = bmWidth;
+        int spriteH = bmHeight;
+        string texFormatName = "None";
+        FontAtlasChannelMode channelMode = FontAtlasChannelMode.Unknown;
+
+        if (mainTexPathId != 0 &&
+            TryExtractTextureRgba(
+                manager,
+                matLookupFile,
+                mainTexFileId,
+                mainTexPathId,
+                warnings,
+                originalName,
+                out byte[]? rawRgba,
+                out int texW,
+                out int texH,
+                out texFormatName) &&
+            rawRgba is not null)
+        {
+            byte[] encodeRgba = rawRgba;
+            spriteW = texW;
+            spriteH = texH;
+
+            if (atlasPathId != 0)
+            {
+                if (hasSpriteData && spW > 0 && spH > 0)
+                {
+                    int fullW = Math.Max(bmWidth, Math.Max(spW, padL + spW + padR));
+                    int fullH = Math.Max(bmHeight, Math.Max(spH, padT + spH + padB));
+                    byte[] cropped = new byte[fullW * fullH * 4];
+                    int srcStride = texW * 4;
+                    int dstStride = fullW * 4;
+                    int srcStartX = Math.Max(0, spX);
+                    int dstStartX = padL + (srcStartX - spX);
+                    int copyW = Math.Min(spW - (srcStartX - spX), Math.Min(texW - srcStartX, fullW - dstStartX));
+                    if (copyW > 0 && dstStartX >= 0)
+                    {
+                        for (int r = 0; r < spH; r++)
+                        {
+                            int srcTopY = spY + r;
+                            int dstTopY = padT + r;
+                            if (srcTopY < 0 || srcTopY >= texH || dstTopY < 0 || dstTopY >= fullH)
+                            {
+                                continue;
+                            }
+
+                            int srcBottomRow = texH - 1 - srcTopY;
+                            int dstBottomRow = fullH - 1 - dstTopY;
+                            Buffer.BlockCopy(
+                                rawRgba,
+                                srcBottomRow * srcStride + srcStartX * 4,
+                                cropped,
+                                dstBottomRow * dstStride + dstStartX * 4,
+                                copyW * 4);
+                        }
+                    }
+
+                    encodeRgba = cropped;
+                    spriteW = fullW;
+                    spriteH = fullH;
+                }
+                else if (TryGet(mbField, "mUVRect", out AssetTypeValueField uvRect))
+                {
+                    float uvX = ReadFloatField(uvRect, "x");
+                    float uvY = ReadFloatField(uvRect, "y");
+                    float uvW = ReadFloatField(uvRect, "width");
+                    float uvH = ReadFloatField(uvRect, "height");
+                    if (uvW > 0.001f && uvH > 0.001f &&
+                        (uvW < 0.999f || uvH < 0.999f))
+                    {
+                        int rawX = (int)MathF.Round(uvX * texW);
+                        int rawY = (int)MathF.Round(uvY * texH);
+                        int cropW = Math.Max(1, (int)MathF.Round(uvW * texW));
+                        int cropH = Math.Max(1, (int)MathF.Round(uvH * texH));
+
+                        byte[] cropped = new byte[cropW * cropH * 4];
+                        int srcStartCol = Math.Max(0, rawX);
+                        int dstStartCol = srcStartCol - rawX;
+                        int copyW = Math.Min(cropW - dstStartCol, texW - srcStartCol);
+                        if (copyW > 0)
+                        {
+                            int srcStride = texW * 4;
+                            int dstStride = cropW * 4;
+                            for (int row = 0; row < cropH; row++)
+                            {
+                                int srcRow = rawY + row;
+                                if (srcRow < 0 || srcRow >= texH)
+                                {
+                                    continue;
+                                }
+
+                                Buffer.BlockCopy(
+                                    rawRgba,
+                                    srcRow * srcStride + srcStartCol * 4,
+                                    cropped,
+                                    row * dstStride + dstStartCol * 4,
+                                    copyW * 4);
+                            }
+                        }
+
+                        encodeRgba = cropped;
+                        spriteW = cropW;
+                        spriteH = cropH;
+                    }
+                }
+            }
+
+            atlasPngBytes = PngEncoder.EncodeFromUnityRgba(encodeRgba, spriteW, spriteH, texFormatName, out channelMode);
+        }
+
+        int coordHeight = spriteH > 0 ? spriteH : bmHeight;
+        int fontSize = bmSize > 0 ? bmSize : ReadIntField(mbField, "mDynamicFontSize", 24);
+        if (fontSize <= 0) fontSize = 24;
+        int baseline = bmBase > 0 ? bmBase : (int)MathF.Round(fontSize * 0.80f);
+
+        if (coordHeight > 0 &&
+            TryGet(mbField, "mFont", out AssetTypeValueField bmNode) &&
+            TryGet(bmNode, "mSaved", out AssetTypeValueField savedNode) &&
+            TryGet(savedNode, "Array", out AssetTypeValueField savedArr))
+        {
+            var seenChars = new HashSet<uint>();
+            foreach (AssetTypeValueField g in savedArr.Children)
+            {
+                int cp = ReadIntField(g, "index");
+                if (cp <= 0)
+                {
+                    continue;
+                }
+
+                uint ucp = unchecked((uint)cp);
+                float gx = ReadIntField(g, "x");
+                float gy = ReadIntField(g, "y");
+                float gw = ReadIntField(g, "width");
+                float gh = ReadIntField(g, "height");
+                int ox = ReadIntField(g, "offsetX");
+                int oy = ReadIntField(g, "offsetY");
+                int adv = ReadIntField(g, "advance");
+
+                glyphs.Add(new FontGlyphEntry(
+                    Index: ucp,
+                    Metrics: new FontGlyphMetrics(
+                        Width: gw,
+                        Height: gh,
+                        HorizontalBearingX: ox,
+                        HorizontalBearingY: baseline - oy,
+                        HorizontalAdvance: adv),
+                    Rect: TmpBinaryFallbackReader.ConvertLegacyTmp10Rect(gx, gy, gw, gh, coordHeight),
+                    Scale: 1f,
+                    AtlasIndex: 0));
+
+                if (seenChars.Add(ucp))
+                {
+                    chars.Add(new FontCharacterEntry(ucp, ucp, 1f));
+                }
+            }
+        }
+
+        float capLine = baseline * 0.78f;
+        var capBearings = new List<float>(9);
+        float maxAsciiBearing = 0f;
+        foreach (FontGlyphEntry glyph in glyphs)
+        {
+            if (glyph.Rect.Height <= 0 || glyph.Metrics.HorizontalBearingY <= 0f)
+            {
+                continue;
+            }
+
+            if (glyph.Index is >= 0x21 and <= 0x7E)
+            {
+                maxAsciiBearing = Math.Max(maxAsciiBearing, glyph.Metrics.HorizontalBearingY);
+            }
+
+            if (glyph.Index is 'H' or 'N' or 'M' or 'E' or 'A' or 'T' or 'I' or 'X' or '0')
+            {
+                capBearings.Add(glyph.Metrics.HorizontalBearingY);
+            }
+        }
+
+        if (capBearings.Count > 0)
+        {
+            capBearings.Sort();
+            capLine = capBearings[capBearings.Count / 2];
+        }
+
+        float ascentLine = baseline > capLine * 1.55f
+            ? Math.Max(capLine * 1.25f, Math.Min(baseline, (maxAsciiBearing > 0f ? maxAsciiBearing : capLine) + 2f))
+            : baseline;
+
+        string popMode = sourceFontBytes is not null ? "NGUI Dynamic" : "NGUI Bitmap";
+        var faceInfo = new FontFaceMetrics(
+            FamilyName: originalName,
+            StyleName: "Regular",
+            PointSize: fontSize,
+            Scale: 1f,
+            LineHeight: fontSize * 1.15f,
+            AscentLine: ascentLine,
+            CapLine: capLine,
+            MeanLine: capLine * 0.72f,
+            Baseline: 0f,
+            DescentLine: -(Math.Max(2f, fontSize - baseline)),
+            SuperscriptOffset: 0f,
+            SubscriptOffset: 0f,
+            UnderlineOffset: -2f,
+            UnderlineThickness: 1f,
+            TabWidth: fontSize * 0.5f);
+
+        string normalized = FontNameNormalizer.Normalize(originalName);
+        var metrics = new ExtractedFontMetrics(
+            OriginalName: originalName,
+            NormalizedName: normalized,
+            FontKind: ExtractedFontKind.NguiFont,
+            Version: "NGUI",
+            FaceInfo: faceInfo,
+            AtlasInfo: new FontAtlasInfo(
+                Width: spriteW,
+                Height: spriteH,
+                Padding: 1,
+                RenderMode: 4122, // Raster bitmap atlas rendering in AtlasTextComposer
+                TextureFormat: texFormatName,
+                ChannelMode: channelMode,
+                PopulationMode: popMode),
+            Glyphs: glyphs,
+            Characters: chars);
+
+        return new FontCandidate(
+            OriginalName: originalName,
+            NormalizedName: normalized,
+            Kind: ExtractedFontKind.NguiFont,
+            SourceAssetFile: sourceLabel,
+            PathId: mbInfo.PathId,
+            FontBytes: sourceFontBytes,
+            FontExtension: sourceFontExt,
+            AtlasPngBytes: atlasPngBytes,
+            AtlasWidth: spriteW,
+            AtlasHeight: spriteH,
+            GlyphCount: glyphs.Count,
+            CharacterCount: chars.Count,
+            PopulationMode: popMode,
+            ShaderHint: string.IsNullOrWhiteSpace(shaderHint) ? "NGUI UIFont" : shaderHint,
+            SourceFontName: sourceFontName,
+            Metrics: metrics);
     }
 
     private static FontCandidate? ExtractScriptableFontAsset(
@@ -1039,17 +1484,56 @@ public static class StaticFontExtractor
         out FontAtlasChannelMode channelMode)
     {
         pngBytes = null;
+        channelMode = FontAtlasChannelMode.Unknown;
+        if (!TryExtractTextureRgba(
+                manager,
+                fromFile,
+                texFileId,
+                texPathId,
+                warnings,
+                fontName,
+                out byte[]? rgba,
+                out width,
+                out height,
+                out formatName) ||
+            rgba is null)
+        {
+            return;
+        }
+
+        try
+        {
+            pngBytes = PngEncoder.EncodeFromUnityRgba(rgba, width, height, formatName, out channelMode);
+        }
+        catch (Exception ex)
+        {
+            warnings.Add($"Atlas encode failed for '{fontName}': {ex.Message}");
+        }
+    }
+
+    private static bool TryExtractTextureRgba(
+        AssetsManager manager,
+        AssetsFileInstance fromFile,
+        int texFileId,
+        long texPathId,
+        List<string> warnings,
+        string fontName,
+        out byte[]? rgba,
+        out int width,
+        out int height,
+        out string formatName)
+    {
+        rgba = null;
         width = 0;
         height = 0;
         formatName = "None";
-        channelMode = FontAtlasChannelMode.Unknown;
 
         try
         {
             AssetExternal texExt = manager.GetExtAsset(fromFile, texFileId, texPathId, onlyGetInfo: false);
             if (texExt.baseField.IsDummy)
             {
-                return;
+                return false;
             }
 
             TextureFile tex = TextureFile.ReadTextureFile(texExt.baseField);
@@ -1062,7 +1546,7 @@ public static class StaticFontExtractor
             {
                 width = 0;
                 height = 0;
-                return;
+                return false;
             }
 
             byte[] rawTexData = tex.FillPictureData(texExt.file);
@@ -1076,21 +1560,23 @@ public static class StaticFontExtractor
 
             if (rawTexData is null || rawTexData.Length == 0)
             {
-                return;
+                return false;
             }
 
-            byte[] rgba = tex.DecodeTextureRaw(rawTexData, useBgra: false);
-            if (rgba is null || rgba.Length < width * height * 4)
+            byte[] decoded = tex.DecodeTextureRaw(rawTexData, useBgra: false);
+            if (decoded is null || decoded.Length < width * height * 4)
             {
                 warnings.Add($"Unsupported TextureFormat '{formatName}' while decoding atlas for '{fontName}'.");
-                return;
+                return false;
             }
 
-            pngBytes = PngEncoder.EncodeFromUnityRgba(rgba, width, height, formatName, out channelMode);
+            rgba = decoded;
+            return true;
         }
         catch (Exception ex)
         {
             warnings.Add($"Atlas decode failed for '{fontName}': {ex.Message}");
+            return false;
         }
     }
 

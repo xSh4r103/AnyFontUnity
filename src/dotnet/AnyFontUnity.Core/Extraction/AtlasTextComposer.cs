@@ -406,6 +406,7 @@ public static class AtlasTextComposer
 
         byte[] outputRgba = new byte[checked(canvasWidth * canvasHeight * 4)];
         bool isColorBitmap = metrics.AtlasInfo.ChannelMode == FontAtlasChannelMode.Color;
+        bool isNguiColorBitmap = isColorBitmap && metrics.FontKind == ExtractedFontKind.NguiFont;
         bool isSdf = IsSdfAtlas(metrics);
         bool sampleAlphaChannel = metrics.AtlasInfo.ChannelMode == FontAtlasChannelMode.Alpha || HasVaryingAlpha(atlasRgba);
 
@@ -463,7 +464,7 @@ public static class AtlasTextComposer
                     continue;
                 }
 
-                float srcY = srcTopY + v * Math.Max(0, rect.Height - 1);
+                float srcY = srcTopY + v * rect.Height - 0.5f;
 
                 for (int px = x0; px <= x1; px++)
                 {
@@ -473,7 +474,7 @@ public static class AtlasTextComposer
                         continue;
                     }
 
-                    float srcX = srcLeftX + u * Math.Max(0, rect.Width - 1);
+                    float srcX = srcLeftX + u * rect.Width - 0.5f;
 
                     SampleBilinear(
                         atlasRgba,
@@ -489,7 +490,11 @@ public static class AtlasTextComposer
                         out float sb,
                         out float sa);
 
-                    if (isColorBitmap)
+                    if (isNguiColorBitmap)
+                    {
+                        BlendOutlineSafePixel(outputRgba, canvasWidth, px, py, sr, sg, sb, sa);
+                    }
+                    else if (isColorBitmap)
                     {
                         BlendPixel(outputRgba, canvasWidth, px, py, sr, sg, sb, sa);
                     }
@@ -818,6 +823,44 @@ public static class AtlasTextComposer
         dstRgba[idx] = (byte)Math.Clamp((int)Math.Round(outR * 255f), 0, 255);
         dstRgba[idx + 1] = (byte)Math.Clamp((int)Math.Round(outG * 255f), 0, 255);
         dstRgba[idx + 2] = (byte)Math.Clamp((int)Math.Round(outB * 255f), 0, 255);
+        dstRgba[idx + 3] = (byte)Math.Clamp((int)Math.Round(outA * 255f), 0, 255);
+    }
+
+    private static void BlendOutlineSafePixel(byte[] dstRgba, int width, int x, int y, float sr, float sg, float sb, float sa)
+    {
+        if (sa <= 0.002f)
+        {
+            return;
+        }
+
+        int idx = (y * width + x) * 4;
+        float da = dstRgba[idx + 3] / 255f;
+        if (da <= 0.002f)
+        {
+            dstRgba[idx] = (byte)Math.Clamp((int)Math.Round(sr * 255f), 0, 255);
+            dstRgba[idx + 1] = (byte)Math.Clamp((int)Math.Round(sg * 255f), 0, 255);
+            dstRgba[idx + 2] = (byte)Math.Clamp((int)Math.Round(sb * 255f), 0, 255);
+            dstRgba[idx + 3] = (byte)Math.Clamp((int)Math.Round(sa * 255f), 0, 255);
+            return;
+        }
+
+        float dr = dstRgba[idx] / 255f;
+        float dg = dstRgba[idx + 1] / 255f;
+        float db = dstRgba[idx + 2] / 255f;
+
+        float outA = sa + da * (1f - sa);
+        if (outA <= 0.001f)
+        {
+            return;
+        }
+
+        float outRPm = Math.Max(sr * sa, dr * da);
+        float outGPm = Math.Max(sg * sa, dg * da);
+        float outBPm = Math.Max(sb * sa, db * da);
+
+        dstRgba[idx] = (byte)Math.Clamp((int)Math.Round((outRPm / outA) * 255f), 0, 255);
+        dstRgba[idx + 1] = (byte)Math.Clamp((int)Math.Round((outGPm / outA) * 255f), 0, 255);
+        dstRgba[idx + 2] = (byte)Math.Clamp((int)Math.Round((outBPm / outA) * 255f), 0, 255);
         dstRgba[idx + 3] = (byte)Math.Clamp((int)Math.Round(outA * 255f), 0, 255);
     }
 

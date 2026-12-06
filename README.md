@@ -47,10 +47,10 @@ Most Unity games ship with static TextMeshPro font atlases that only include ASC
 
 - **No permanent game edits.** Everything stays inside a single `AnyFontUnity/` folder and a proxy DLL next to the game executable. Click *Remove Patch* at any time to restore the folder back to original.
 - Works on both **IL2CPP** and **Mono** (`mono.dll` legacy and `mono-2.0-bdwgc.dll`) in **x64** and **x86**, tested from Unity 5.5 through Unity 6.3 (`6000.x`).
-- Handles **TextMeshPro**, **Unity 6 TextCore / UI Toolkit**, and **Legacy `UI.Text` / `TextMesh`**, including games that mix multiple text systems on the same screen.
+- Handles **TextMeshPro**, **Unity 6 TextCore / UI Toolkit**, **NGUI** (`UIFont` / `UILabel`), and **Legacy `UI.Text` / `TextMesh`**, including games that mix multiple text systems on the same screen.
 - Includes scale and line-height sliders, material preset cloning (keeps original outlines/shadows/glow), reverse fallback for controller button icons, and a built-in SDF atlas baker (`402` EN/VI/RU glyphs, up to `2048x2048`).
 - Ships with **dual-proxy deployment** (`winhttp.dll` or `version.dll`) to work around games where Windows compatibility shims block `version.dll`. Existing third-party DLLs like `winmm.dll` are left untouched.
-- Built-in **Static Font Scanner** and **Side-by-Side Matcher** let you inspect each font extracted from `.assets` / Addressables bundles, preview Cap-Height and Baseline alignment, and spot missing language glyphs (`?` indicator) before launching the game.
+- Built-in **Static Font Scanner**, **Offline Font Compatibility Checker**, and **Side-by-Side Matcher** let you inspect each font extracted from `.assets` / Addressables bundles, verify GDI compatibility and glyph coverage (`?` indicator), preview Cap-Height and Baseline alignment, and apply one-click `Auto-Match` scale/line-height suggestions before launching the game.
 - **Per-process virtual OS font lookup** lets legacy `UI.Text` and OS font fallbacks read `.ttf`/`.otf` files from `AnyFontUnity/fonts/` without installing fonts into Windows.
 - **8 optional OFL Font Packs** (`Latin/VI/RU`, `RPG & Fantasy`, `Pixel/Retro`, `Sci-Fi`, `Handwritten/Horror`, `ZH-CN`, `JA`, `KO`) downloadable inside the app from Google Fonts.
 - Runs **portable and self-contained** on Windows 10/11 x64 (no `.NET Runtime` setup needed), with 6 UI languages (`EN`, `VI`, `ZH-CN`, `RU`, `JA`, `KO`), Dark/Light/System themes, GitHub Releases update check + 1-click updater, and offline `.txt` bug report export.
@@ -62,8 +62,8 @@ Most Unity games ship with static TextMeshPro font atlases that only include ASC
 | Unity versions | `5.5` to `6.3` (`6000.x`) | Legacy, LTS (`2018`, `2020`, `2022`), and Unity 6 |
 | Scripting backends | `Mono`, `MonoBleedingEdge`, `IL2CPP` | IL2CPP metadata `v24` to `v39+` |
 | CPU architectures | `x64`, `x86` | Native C++ cores compiled with `/MT` |
-| Text systems | `TextMeshPro`, `TextCore` / `UI Toolkit`, `UI.Text`, `TextMesh` | Hybrid combinations supported |
-| Third-party text plugins | Flagged on scan | `NGUI`, `SuperTextMesh`, `FairyGUI`, and `NoesisGUI` use custom pipelines |
+| Text systems | `TextMeshPro`, `TextCore` / `UI Toolkit`, `UI.Text`, `TextMesh`, `NGUI` | Hybrid combinations supported |
+| Third-party text plugins | Flagged on scan | `2D Toolkit (tk2d)`, `SuperTextMesh`, `FairyGUI`, and `NoesisGUI` use custom pipelines |
 | Kernel anti-cheat | Not supported | `EasyAntiCheat` and `BattlEye` block unsigned proxy DLLs |
 
 ## Quick Start
@@ -82,7 +82,7 @@ The project is split into two native layers and one WPF desktop manager:
 
 1. **Desktop UI & Core (`src/dotnet/AnyFontUnity.UI`, `AnyFontUnity.Core`):** Detects Unity version, architecture, backend, and text engines; parses `.assets` and Addressables via `AssetsTools.NET`; renders font previews and manages patch configs.
 2. **Proxy Bootstrappers (`src/native/proxy_winhttp`, `src/native/proxy_version`):** Thin DLL proxies that forward Windows exports while loading the matching `x64`/`x86` core module from `<GameDir>/AnyFontUnity/`.
-3. **Runtime Font Cores (`src/native/core_il2cpp`, `src/native/core_mono`, `src/native/common`):** MinHook detours for `TMP_FontAsset`, `TMP_Settings`, `TextUtilities`, `UI.Text`, and `TextMesh`, backed by runtime font asset creation, virtual OS font hooks, and an internal SDF baker.
+3. **Runtime Font Cores (`src/native/core_il2cpp`, `src/native/core_mono`, `src/native/common`):** MinHook detours for `TMP_FontAsset`, `TMP_Settings`, `TextUtilities`, `UI.Text`, `TextMesh`, and `UIFont`/`UILabel`, backed by runtime font asset creation, virtual OS font hooks, and an internal SDF baker.
 
 ## Building from Source
 

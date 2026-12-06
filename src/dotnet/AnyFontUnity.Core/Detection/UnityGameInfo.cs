@@ -104,7 +104,8 @@ public sealed record TextEngineInfo(
     bool HasUiToolkit,
     bool HasLegacyUi,
     bool HasUnityLocalization,
-    IReadOnlyList<string> DetectedAssemblies);
+    IReadOnlyList<string> DetectedAssemblies,
+    bool HasNgui = false);
 
 /// <summary>
 /// Asset storage layout detected inside the game's _Data folder.

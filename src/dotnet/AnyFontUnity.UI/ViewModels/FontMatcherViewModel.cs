@@ -34,6 +34,8 @@ public sealed class MatcherTargetFontItem : ObservableObject
     private bool _reverseFallback = true;
     private bool _cloneMaterialProperties = true;
     private bool _enabled = true;
+    private FontCompatibilityLevel? _compatibilityLevel;
+    private string? _compatibilitySummary;
 
     public MatcherTargetFontItem(
         bool isDefaultFont,
@@ -67,7 +69,15 @@ public sealed class MatcherTargetFontItem : ObservableObject
         {
             if (SetProperty(ref _assignedFontPath, value ?? string.Empty))
             {
+                if (string.IsNullOrWhiteSpace(_assignedFontPath))
+                {
+                    CompatibilityLevel = null;
+                    CompatibilitySummary = null;
+                }
+
                 OnPropertyChanged(nameof(HasAssignment));
+                OnPropertyChanged(nameof(HasCompatibilityWarning));
+                OnPropertyChanged(nameof(HasCompatibilityError));
                 OnPropertyChanged(nameof(AssignedSummaryText));
                 OnPropertyChanged(nameof(StatusBadgeText));
             }
@@ -117,12 +127,36 @@ public sealed class MatcherTargetFontItem : ObservableObject
         {
             if (SetProperty(ref _enabled, value))
             {
+                OnPropertyChanged(nameof(HasCompatibilityWarning));
+                OnPropertyChanged(nameof(HasCompatibilityError));
                 OnPropertyChanged(nameof(StatusBadgeText));
             }
         }
     }
 
     public bool HasAssignment => !string.IsNullOrWhiteSpace(AssignedFontPath);
+
+    public FontCompatibilityLevel? CompatibilityLevel
+    {
+        get => _compatibilityLevel;
+        set
+        {
+            if (SetProperty(ref _compatibilityLevel, value))
+            {
+                OnPropertyChanged(nameof(HasCompatibilityWarning));
+                OnPropertyChanged(nameof(HasCompatibilityError));
+            }
+        }
+    }
+
+    public string? CompatibilitySummary
+    {
+        get => _compatibilitySummary;
+        set => SetProperty(ref _compatibilitySummary, value);
+    }
+
+    public bool HasCompatibilityWarning => Enabled && HasAssignment && CompatibilityLevel == FontCompatibilityLevel.Warning;
+    public bool HasCompatibilityError => Enabled && HasAssignment && CompatibilityLevel == FontCompatibilityLevel.Incompatible;
 
     public string AssignedSummaryText => HasAssignment
         ? $"→ {(string.IsNullOrWhiteSpace(AssignedFontDisplayName) ? Path.GetFileName(AssignedFontPath) : AssignedFontDisplayName)} ({Scale:0.00}x)"
@@ -282,6 +316,7 @@ public sealed class FontMatcherViewModel : ObservableObject
     private readonly Dictionary<string, FontFamily?> _fontFamilyCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, ExtractedFontMetrics?> _metricsCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (int Width, int Height, byte[] Rgba)> _decodedAtlasCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, FontCompatibilityReport> _compatibilityCache = new(StringComparer.OrdinalIgnoreCase);
 
     private readonly RelayCommand _saveProfileCommand;
     private readonly RelayCommand _applyPatchCommand;
@@ -291,6 +326,7 @@ public sealed class FontMatcherViewModel : ObservableObject
     private readonly RelayCommand _clearAssignmentCommand;
     private readonly RelayCommand _applyToUnassignedCommand;
     private readonly RelayCommand _resetMetricsCommand;
+    private readonly RelayCommand _autoMatchScaleCommand;
     private readonly RelayCommand _zoomOutPreviewCommand;
     private readonly RelayCommand _zoomInPreviewCommand;
     private readonly RelayCommand<LibraryFontRowViewModel> _assignLibraryFontCommand;
@@ -329,6 +365,7 @@ public sealed class FontMatcherViewModel : ObservableObject
     private double _replacementCapGuideY = 66.0;
     private IReadOnlyList<MaskedTextSegment> _replacementMaskedSegments = [];
     private int _replacementMissingCount;
+    private FontCompatibilityReport? _selectedCompatibilityReport;
 
     public FontMatcherViewModel(
         FontCacheStore cacheStore,
@@ -372,6 +409,7 @@ public sealed class FontMatcherViewModel : ObservableObject
         _clearAssignmentCommand = new RelayCommand(ClearCurrentAssignment, () => SelectedTarget is { HasAssignment: true });
         _applyToUnassignedCommand = new RelayCommand(ApplyCurrentToUnassigned, () => SelectedTarget is { HasAssignment: true });
         _resetMetricsCommand = new RelayCommand(ResetCurrentMetrics, () => SelectedTarget is not null);
+        _autoMatchScaleCommand = new RelayCommand(ApplyRecommendedScale, () => HasRecommendedScale);
         _zoomOutPreviewCommand = new RelayCommand(() => PreviewZoom -= 0.15, () => PreviewZoom > 0.61);
         _zoomInPreviewCommand = new RelayCommand(() => PreviewZoom += 0.15, () => PreviewZoom < 1.39);
         ResetPreviewZoomCommand = new RelayCommand(() => PreviewZoom = 1.00);
@@ -403,6 +441,7 @@ public sealed class FontMatcherViewModel : ObservableObject
             NotifyPreviewLanguageFlags();
             SyncLibraryLanguageHighlights();
             UpdateReplacementPreview();
+            RefreshAllTargetCompatibilities();
         });
     }
 
@@ -422,6 +461,7 @@ public sealed class FontMatcherViewModel : ObservableObject
     public ICommand ClearAssignmentCommand => _clearAssignmentCommand;
     public ICommand ApplyToUnassignedCommand => _applyToUnassignedCommand;
     public ICommand ResetMetricsCommand => _resetMetricsCommand;
+    public ICommand AutoMatchScaleCommand => _autoMatchScaleCommand;
     public ICommand ZoomOutPreviewCommand => _zoomOutPreviewCommand;
     public ICommand ZoomInPreviewCommand => _zoomInPreviewCommand;
     public ICommand ResetPreviewZoomCommand { get; }
@@ -463,6 +503,7 @@ public sealed class FontMatcherViewModel : ObservableObject
                 ApplySmartOriginalPreviewSample();
                 UpdateOriginalPreview();
                 UpdateReplacementPreview();
+                UpdateSelectedCompatibilityReport();
                 RaiseCommandStates();
             }
         }
@@ -583,6 +624,7 @@ public sealed class FontMatcherViewModel : ObservableObject
             if (SetProperty(ref _replacementPreviewText, value ?? string.Empty))
             {
                 UpdateReplacementPreview();
+                UpdateSelectedCompatibilityReport();
             }
         }
     }
@@ -837,6 +879,36 @@ public sealed class FontMatcherViewModel : ObservableObject
             : SelectedTarget.AssignedFontDisplayName)
         : _loc.Get("Matcher.Status.Unassigned");
 
+    public bool ShowCompatibilityBanner => SelectedTarget is { HasAssignment: true } && _selectedCompatibilityReport is not null;
+    public bool IsCompatibilityPass => _selectedCompatibilityReport?.Level == FontCompatibilityLevel.Compatible;
+    public bool IsCompatibilityWarning => _selectedCompatibilityReport?.Level == FontCompatibilityLevel.Warning;
+    public bool IsCompatibilityError => _selectedCompatibilityReport?.Level == FontCompatibilityLevel.Incompatible;
+    public bool HasRecommendedScale => SelectedTarget is { HasAssignment: true } && _selectedCompatibilityReport?.RecommendedScale is not null;
+
+    public string AutoMatchScaleLabel => _loc.Format(
+        "Matcher.AutoMatchScaleFormat",
+        _selectedCompatibilityReport?.RecommendedScale ?? 1.0);
+
+    public string CompatibilityBadgeText => _selectedCompatibilityReport?.Level switch
+    {
+        FontCompatibilityLevel.Compatible => _loc.Get("Matcher.Compat.Badge.Compatible"),
+        FontCompatibilityLevel.Warning => _loc.Get("Matcher.Compat.Badge.Warning"),
+        FontCompatibilityLevel.Incompatible => _loc.Get("Matcher.Compat.Badge.Incompatible"),
+        _ => string.Empty
+    };
+
+    public string CompatibilityStatusTitle => _selectedCompatibilityReport?.Level switch
+    {
+        FontCompatibilityLevel.Compatible => _loc.Get("Matcher.Compat.Title.Compatible"),
+        FontCompatibilityLevel.Warning => _loc.Get("Matcher.Compat.Title.Warning"),
+        FontCompatibilityLevel.Incompatible => _loc.Get("Matcher.Compat.Title.Incompatible"),
+        _ => string.Empty
+    };
+
+    public string CompatibilityDetailText => _selectedCompatibilityReport is null
+        ? string.Empty
+        : BuildCompatibilityDetailText(_selectedCompatibilityReport);
+
     public async void EnsureLibraryLoaded()
     {
         if (_hasLoadedLibraryOnce || IsLibraryLoading)
@@ -884,6 +956,7 @@ public sealed class FontMatcherViewModel : ObservableObject
         _decodedAtlasCache.Clear();
         _codepointCache.Clear();
         _fontFamilyCache.Clear();
+        _compatibilityCache.Clear();
         LoadGameTargetsAndProfile();
     }
 
@@ -897,6 +970,7 @@ public sealed class FontMatcherViewModel : ObservableObject
         _decodedAtlasCache.Clear();
         _codepointCache.Clear();
         _fontFamilyCache.Clear();
+        _compatibilityCache.Clear();
         _hasLoadedLibraryOnce = false;
         SyncLibraryGames(null);
         OnPropertyChanged(nameof(ShowEmptyLibraryHint));
@@ -972,6 +1046,7 @@ public sealed class FontMatcherViewModel : ObservableObject
         OnPropertyChanged(nameof(ReplacementHeaderBadge));
         OnPropertyChanged(nameof(OriginalInfoNoteText));
         OnPropertyChanged(nameof(ShowOriginalInfoNote));
+        RefreshAllTargetCompatibilities();
     }
 
     private async Task LoadLibraryAsync(bool forceRescan)
@@ -1023,6 +1098,7 @@ public sealed class FontMatcherViewModel : ObservableObject
             ApplySmartOriginalPreviewSample();
             UpdateOriginalPreview();
             UpdateReplacementPreview();
+            UpdateSelectedCompatibilityReport();
             UpdateSummaryCounts();
             NotifyHeaderState();
             return;
@@ -1091,6 +1167,7 @@ public sealed class FontMatcherViewModel : ObservableObject
         ApplySmartOriginalPreviewSample();
         UpdateOriginalPreview();
         UpdateReplacementPreview();
+        RefreshAllTargetCompatibilities();
         UpdateSummaryCounts();
         NotifyHeaderState();
     }
@@ -1172,6 +1249,8 @@ public sealed class FontMatcherViewModel : ObservableObject
 
         SyncLibraryAssignedMarkers();
         UpdateReplacementPreview();
+        UpdateTargetCompatibilityStatus(SelectedTarget);
+        UpdateSelectedCompatibilityReport();
         UpdateSummaryCounts();
         NotifySelectedTargetChanged();
     }
@@ -1187,6 +1266,7 @@ public sealed class FontMatcherViewModel : ObservableObject
         SelectedTarget.AssignedFontDisplayName = string.Empty;
         SyncLibraryAssignedMarkers();
         UpdateReplacementPreview();
+        UpdateSelectedCompatibilityReport();
         UpdateSummaryCounts();
         NotifySelectedTargetChanged();
     }
@@ -1215,6 +1295,7 @@ public sealed class FontMatcherViewModel : ObservableObject
             item.AssignedFontDisplayName = fontName;
             item.Scale = scale;
             item.LineHeightScale = lineHeight;
+            UpdateTargetCompatibilityStatus(item);
             updated++;
         }
 
@@ -1231,6 +1312,23 @@ public sealed class FontMatcherViewModel : ObservableObject
 
         SelectedScale = 1.0;
         SelectedLineHeightScale = 1.0;
+    }
+
+    private void ApplyRecommendedScale()
+    {
+        if (SelectedTarget is null || _selectedCompatibilityReport?.RecommendedScale is not double recScale)
+        {
+            return;
+        }
+
+        SelectedScale = recScale;
+        double targetLineHeight = _selectedCompatibilityReport.RecommendedLineHeightScale ?? SelectedLineHeightScale;
+        if (_selectedCompatibilityReport.RecommendedLineHeightScale is double recLine)
+        {
+            SelectedLineHeightScale = recLine;
+        }
+
+        _toastService.ShowInfo(_loc.Format("Toast.AutoMatchScaleApplied", recScale, targetLineHeight));
     }
 
     private GameFontProfile BuildCurrentProfile(GameItemViewModel gameVm)
@@ -1403,8 +1501,10 @@ public sealed class FontMatcherViewModel : ObservableObject
                 _codepointCache.Remove(stalePath);
             }
 
+            _compatibilityCache.Clear();
             _ = LoadLibraryAsync(forceRescan: true);
             UpdateReplacementPreview();
+            RefreshAllTargetCompatibilities();
         }
     }
 
@@ -1437,6 +1537,7 @@ public sealed class FontMatcherViewModel : ObservableObject
         OnPropertyChanged(nameof(OriginalPreviewText));
         OnPropertyChanged(nameof(OriginalInfoNoteText));
         OnPropertyChanged(nameof(ShowOriginalInfoNote));
+        RefreshAllTargetCompatibilities();
     }
 
     private void UpdateOriginalPreview()
@@ -1694,10 +1795,166 @@ public sealed class FontMatcherViewModel : ObservableObject
         _clearAssignmentCommand.RaiseCanExecuteChanged();
         _applyToUnassignedCommand.RaiseCanExecuteChanged();
         _resetMetricsCommand.RaiseCanExecuteChanged();
+        _autoMatchScaleCommand.RaiseCanExecuteChanged();
         _zoomOutPreviewCommand.RaiseCanExecuteChanged();
         _zoomInPreviewCommand.RaiseCanExecuteChanged();
         _assignLibraryFontCommand.RaiseCanExecuteChanged();
     }
+
+    private void RefreshAllTargetCompatibilities()
+    {
+        foreach (MatcherTargetFontItem target in _allTargetFonts)
+        {
+            if (target.HasAssignment)
+            {
+                UpdateTargetCompatibilityStatus(target);
+            }
+            else
+            {
+                target.CompatibilityLevel = null;
+                target.CompatibilitySummary = null;
+            }
+        }
+
+        UpdateSelectedCompatibilityReport();
+    }
+
+    private FontCompatibilityReport? UpdateTargetCompatibilityStatus(MatcherTargetFontItem? target)
+    {
+        if (target is null || !target.HasAssignment)
+        {
+            if (target is not null)
+            {
+                target.CompatibilityLevel = null;
+                target.CompatibilitySummary = null;
+            }
+
+            return null;
+        }
+
+        FontCompatibilityReport report = ValidateTargetCompatibility(target);
+        target.CompatibilityLevel = report.Level;
+        target.CompatibilitySummary = BuildCompatibilityDetailText(report);
+        return report;
+    }
+
+    private void UpdateSelectedCompatibilityReport()
+    {
+        if (SelectedTarget is { HasAssignment: true })
+        {
+            FontCompatibilityReport report = ValidateTargetCompatibility(SelectedTarget, ReplacementPreviewText);
+            SelectedTarget.CompatibilityLevel = report.Level;
+            SelectedTarget.CompatibilitySummary = BuildCompatibilityDetailText(report);
+            _selectedCompatibilityReport = report;
+        }
+        else
+        {
+            _selectedCompatibilityReport = UpdateTargetCompatibilityStatus(SelectedTarget);
+        }
+
+        OnPropertyChanged(nameof(ShowCompatibilityBanner));
+        OnPropertyChanged(nameof(IsCompatibilityPass));
+        OnPropertyChanged(nameof(IsCompatibilityWarning));
+        OnPropertyChanged(nameof(IsCompatibilityError));
+        OnPropertyChanged(nameof(HasRecommendedScale));
+        OnPropertyChanged(nameof(AutoMatchScaleLabel));
+        OnPropertyChanged(nameof(CompatibilityBadgeText));
+        OnPropertyChanged(nameof(CompatibilityStatusTitle));
+        OnPropertyChanged(nameof(CompatibilityDetailText));
+        _autoMatchScaleCommand.RaiseCanExecuteChanged();
+    }
+
+    private FontCompatibilityReport ValidateTargetCompatibility(MatcherTargetFontItem target, string? customPreviewText = null)
+    {
+        string targetLang = _previewLanguageCode;
+        string previewKey = customPreviewText ?? string.Empty;
+        string origKey = ActiveGame is not null && target.SourceEntry is not null
+            ? $"{ActiveGame.GameId}:{target.SourceEntry.Entry.Id}"
+            : "none";
+        string cacheKey = $"{target.AssignedFontPath}|{targetLang}|{origKey}|{previewKey}";
+
+        if (_compatibilityCache.TryGetValue(cacheKey, out FontCompatibilityReport? cached))
+        {
+            return cached;
+        }
+
+        ExtractedFontMetrics? origMetrics = ActiveGame is not null && target.SourceEntry is not null
+            ? LoadMetricsCached(ActiveGame.GameId, target.SourceEntry)
+            : null;
+        string? origTtfPath = target.SourceEntry?.TtfFullPath;
+
+        FontCompatibilityReport report = FontCompatibilityValidator.Validate(
+            target.AssignedFontPath,
+            targetLang,
+            origMetrics,
+            origTtfPath,
+            customPreviewText);
+        _compatibilityCache[cacheKey] = report;
+        return report;
+    }
+
+    private string BuildCompatibilityDetailText(FontCompatibilityReport report)
+    {
+        var parts = new List<string>();
+
+        if (report.IsContainerValid)
+        {
+            parts.Add(report.GdiVerified
+                ? _loc.Format("Matcher.Compat.GdiOk", report.FormatLabel)
+                : _loc.Format("Matcher.Compat.GdiNotChecked", report.FormatLabel));
+
+            LanguageMissingGlyphsResult cov = report.TargetLanguageCoverage;
+            if (cov.TotalProbeChars > 0)
+            {
+                if (cov.MissingCharacters.Count == 0)
+                {
+                    parts.Add(_loc.Format("Matcher.Compat.CoverageOkFormat", cov.DisplayName, cov.SupportedChars, cov.TotalProbeChars));
+                }
+                else
+                {
+                    string missingJoined = string.Join(" ", cov.MissingCharacters);
+                    parts.Add(_loc.Format("Matcher.Compat.MissingGlyphsFormat", cov.DisplayName, cov.SupportedChars, cov.TotalProbeChars, missingJoined));
+                }
+            }
+        }
+
+        foreach (FontCompatibilityIssue issue in report.Issues)
+        {
+            if (issue.Code == FontCompatibilityIssueCode.MissingTargetLanguageGlyphs)
+            {
+                continue; // Already included with explicit missing characters above.
+            }
+
+            string text = FormatCompatibilityIssue(issue);
+            if (!string.IsNullOrEmpty(text))
+            {
+                parts.Add(text);
+            }
+        }
+
+        if (report.IsContainerValid && report.RecommendedScale is double recScale)
+        {
+            double recLine = report.RecommendedLineHeightScale ?? 1.0;
+            parts.Add(_loc.Format("Matcher.Compat.RecommendScaleFormat", recScale, recLine));
+        }
+
+        return string.Join("  ·  ", parts);
+    }
+
+    private string FormatCompatibilityIssue(FontCompatibilityIssue issue) => issue.Code switch
+    {
+        FontCompatibilityIssueCode.FileMissing => _loc.Get("Matcher.Compat.Issue.FileMissing"),
+        FontCompatibilityIssueCode.InvalidHeader => _loc.Format("Matcher.Compat.Issue.InvalidHeader", issue.Detail),
+        FontCompatibilityIssueCode.UnsupportedContainer => _loc.Get("Matcher.Compat.Issue.UnsupportedContainer"),
+        FontCompatibilityIssueCode.EmptyCodepoints => _loc.Get("Matcher.Compat.Issue.EmptyCodepoints"),
+        FontCompatibilityIssueCode.MissingNameTable => _loc.Get("Matcher.Compat.Issue.MissingNameTable"),
+        FontCompatibilityIssueCode.FamilyNameTooLongForGdi => _loc.Format("Matcher.Compat.Issue.FamilyNameTooLongForGdi", issue.Detail),
+        FontCompatibilityIssueCode.GdiLoadFailed => _loc.Format("Matcher.Compat.Issue.GdiLoadFailed", issue.Detail),
+        FontCompatibilityIssueCode.GdiFallbackSubstituted => _loc.Format("Matcher.Compat.Issue.GdiFallbackSubstituted", issue.Detail),
+        FontCompatibilityIssueCode.GdiGlyphOutlineFailed => _loc.Format("Matcher.Compat.Issue.GdiGlyphOutlineFailed", issue.Detail),
+        FontCompatibilityIssueCode.MissingPreviewTextGlyphs => _loc.Format("Matcher.Compat.Issue.MissingPreviewTextGlyphs", issue.Detail),
+        _ => issue.Detail
+    };
 
     private static double EstimatePreviewCanvasWidth(string? text, double fontSize)
     {

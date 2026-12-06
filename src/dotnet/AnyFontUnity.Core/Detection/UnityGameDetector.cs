@@ -602,27 +602,40 @@ public static class UnityGameDetector
                            || allAssemblies.Contains("UnityEngine.TextRenderingModule.dll");
         bool hasLocalization = allAssemblies.Contains("Unity.Localization.dll");
 
-        string[] customTextPlugins =
+        var thirdPartyMarkers = ScanThirdPartyUiMarkers(dataDir, backend, allAssemblies);
+        bool hasNgui = thirdPartyMarkers.HasNgui;
+        bool hasTk2d = thirdPartyMarkers.HasTk2d;
+
+        string[] unsupportedPlugins =
         [
-            "NGUI",
             "SuperTextMesh",
             "FairyGUI",
             "Noesis"
         ];
-        List<string> foundCustomPlugins = customTextPlugins
+        List<string> foundCustomPlugins = unsupportedPlugins
             .Where(plugin => allAssemblies.Any(a => a.Contains(plugin, StringComparison.OrdinalIgnoreCase)))
             .ToList();
+        if (hasTk2d)
+        {
+            foundCustomPlugins.Add("2D Toolkit (tk2dFontData)");
+        }
+
         if (foundCustomPlugins.Count > 0)
         {
             warnings.Add(
                 $"Detected custom third-party UI/text plugin(s): {string.Join(", ", foundCustomPlugins)}. " +
-                "Text rendered exclusively outside Unity TMP / UI.Text / TextCore may not be intercepted.");
+                "Text rendered exclusively outside Unity TMP / NGUI / UI.Text / TextCore may not be intercepted.");
         }
 
         var components = new List<string>();
         if (hasTmp)
         {
             components.Add("TextMeshPro");
+        }
+
+        if (hasNgui)
+        {
+            components.Add("NGUI");
         }
 
         if (hasTextCore)
@@ -675,7 +688,93 @@ public static class UnityGameDetector
             HasUiToolkit: hasUiToolkit,
             HasLegacyUi: hasLegacyUi,
             HasUnityLocalization: hasLocalization,
-            DetectedAssemblies: detectedTracked);
+            DetectedAssemblies: detectedTracked,
+            HasNgui: hasNgui);
+    }
+
+    private static (bool HasNgui, bool HasTk2d) ScanThirdPartyUiMarkers(
+        string dataDir,
+        ScriptingBackendInfo backend,
+        HashSet<string> allAssemblies)
+    {
+        bool hasNgui = allAssemblies.Any(a => a.Contains("NGUI", StringComparison.OrdinalIgnoreCase));
+        bool hasTk2d = allAssemblies.Any(a => a.Contains("tk2d", StringComparison.OrdinalIgnoreCase));
+
+        string? probePath = null;
+        if (backend.Kind == ScriptingBackendKind.Mono)
+        {
+            string asmCSharp = Path.Combine(dataDir, "Managed", "Assembly-CSharp.dll");
+            if (File.Exists(asmCSharp))
+            {
+                probePath = asmCSharp;
+            }
+        }
+        else if (backend.Kind == ScriptingBackendKind.Il2Cpp && !backend.IsIl2CppMetadataEncrypted)
+        {
+            string metadataPath = Path.Combine(dataDir, "il2cpp_data", "Metadata", "global-metadata.dat");
+            if (File.Exists(metadataPath))
+            {
+                probePath = metadataPath;
+            }
+        }
+
+        if (probePath is null)
+        {
+            return (hasNgui, hasTk2d);
+        }
+
+        try
+        {
+            byte[] nguiMarker1 = Encoding.ASCII.GetBytes("UILabel");
+            byte[] nguiMarker2 = Encoding.ASCII.GetBytes("UIFont");
+            byte[] nguiMarker3 = Encoding.ASCII.GetBytes("NGUIFont");
+            byte[] tk2dMarker = Encoding.ASCII.GetBytes("tk2dFontData");
+            bool seenLabel = false;
+            bool seenFont = false;
+
+            using var stream = new FileStream(probePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            byte[] buffer = new byte[MetadataScanChunkBytes];
+            const int overlap = 64;
+            int carry = 0;
+
+            while (!hasNgui || !hasTk2d)
+            {
+                int read = stream.Read(buffer, carry, buffer.Length - carry);
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                ReadOnlySpan<byte> window = buffer.AsSpan(0, carry + read);
+                if (!hasNgui)
+                {
+                    if (!seenLabel && window.IndexOf(nguiMarker1) >= 0) seenLabel = true;
+                    if (!seenFont && (window.IndexOf(nguiMarker2) >= 0 || window.IndexOf(nguiMarker3) >= 0)) seenFont = true;
+                    hasNgui = seenLabel && seenFont;
+                }
+
+                if (!hasTk2d && window.IndexOf(tk2dMarker) >= 0)
+                {
+                    hasTk2d = true;
+                }
+
+                if (carry + read >= overlap)
+                {
+                    Buffer.BlockCopy(buffer, carry + read - overlap, buffer, 0, overlap);
+                    carry = overlap;
+                }
+                else
+                {
+                    carry = 0;
+                }
+            }
+        }
+        catch
+        {
+            // Marker scan is strictly best-effort.
+        }
+
+        return (hasNgui, hasTk2d);
     }
 
     private static void DetectAntiCheatMarkers(string gameDir, List<string> warnings)

@@ -401,6 +401,7 @@
                                             <Ellipse Grid.Column="0"
                                                      Width="8"
                                                      Height="8"
+                                                     ToolTip="{Binding CompatibilitySummary}"
                                                      VerticalAlignment="Center"
                                                      Margin="0,0,7,0">
                                                 <Ellipse.Style>
@@ -410,8 +411,14 @@
                                                             <DataTrigger Binding="{Binding HasAssignment}" Value="True">
                                                                 <Setter Property="Fill" Value="{DynamicResource SuccessBrush}"/>
                                                             </DataTrigger>
-                                                            <DataTrigger Binding="{Binding Enabled}" Value="False">
+                                                            <DataTrigger Binding="{Binding HasCompatibilityWarning}" Value="True">
                                                                 <Setter Property="Fill" Value="{DynamicResource WarningBrush}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding HasCompatibilityError}" Value="True">
+                                                                <Setter Property="Fill" Value="{DynamicResource DangerBrush}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Enabled}" Value="False">
+                                                                <Setter Property="Fill" Value="{DynamicResource TextMutedBrush}"/>
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -434,7 +441,7 @@
 
                                         <TextBlock Grid.Row="2"
                                                    Text="{Binding AssignedSummaryText}"
-                                                   ToolTip="{Binding AssignedSummaryText}"
+                                                   ToolTip="{Binding CompatibilitySummary}"
                                                    FontSize="11"
                                                    FontWeight="Medium"
                                                    TextTrimming="CharacterEllipsis"
@@ -445,6 +452,15 @@
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding HasAssignment}" Value="True">
                                                             <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding HasCompatibilityWarning}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding HasCompatibilityError}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Enabled}" Value="False">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -755,6 +771,85 @@
                             </Border>
                         </Grid>
 
+                        <!-- Offline Pre-Flight Font Compatibility Banner -->
+                        <Border CornerRadius="8"
+                                BorderThickness="1"
+                                Padding="12,9"
+                                Margin="0,0,0,10"
+                                Visibility="{Binding ShowCompatibilityBanner, Converter={StaticResource BoolToVis}}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource SurfaceBgBrush}"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCompatibilityPass}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource SuccessBgBrush}"/>
+                                            <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCompatibilityWarning}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource WarningBgBrush}"/>
+                                            <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsCompatibilityError}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource DangerBgBrush}"/>
+                                            <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,0,3">
+                                    <Border CornerRadius="4" Padding="6,2" Margin="0,0,8,0">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="{DynamicResource BadgeBgBrush}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCompatibilityPass}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource SuccessBrush}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsCompatibilityWarning}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource WarningBrush}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsCompatibilityError}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource DangerBrush}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <TextBlock Text="{Binding CompatibilityBadgeText}"
+                                                   FontSize="10"
+                                                   FontWeight="Bold"
+                                                   Foreground="#09090B"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding CompatibilityStatusTitle}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               VerticalAlignment="Center">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsCompatibilityPass}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsCompatibilityWarning}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsCompatibilityError}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </StackPanel>
+                                <TextBlock Text="{Binding CompatibilityDetailText}"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
                         <!-- Tuning & Per-Font Patch Rules Card -->
                         <Border Style="{StaticResource CardBorderStyle}" Padding="15">
                             <StackPanel>
@@ -763,13 +858,22 @@
                                                FontSize="13.5"
                                                FontWeight="Bold"
                                                VerticalAlignment="Center"/>
-                                    <Button HorizontalAlignment="Right"
-                                            Content="{Binding [Matcher.ResetMetrics], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
-                                            ToolTip="{Binding [Matcher.Tooltip.ResetMetrics], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
-                                            Style="{StaticResource SecondaryButtonStyle}"
-                                            Padding="10,4"
-                                            FontSize="11.5"
-                                            Command="{Binding ResetMetricsCommand}"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <Button Content="{Binding AutoMatchScaleLabel}"
+                                                ToolTip="{Binding [Matcher.Tooltip.AutoMatchScale], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="10,4"
+                                                FontSize="11.5"
+                                                Command="{Binding AutoMatchScaleCommand}"
+                                                Visibility="{Binding HasRecommendedScale, Converter={StaticResource BoolToVis}}"
+                                                Margin="0,0,6,0"/>
+                                        <Button Content="{Binding [Matcher.ResetMetrics], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                ToolTip="{Binding [Matcher.Tooltip.ResetMetrics], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Padding="10,4"
+                                                FontSize="11.5"
+                                                Command="{Binding ResetMetricsCommand}"/>
+                                    </StackPanel>
                                 </Grid>
 
                                 <!-- Scale Slider -->

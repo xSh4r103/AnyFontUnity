@@ -18,7 +18,8 @@ public enum FontListFilter
     Tmp = 1,
     TextCore = 2,
     Legacy = 3,
-    WithPreview = 4
+    WithPreview = 4,
+    Ngui = 5
 }
 
 public sealed class FontScannerViewModel : ObservableObject
@@ -233,11 +234,13 @@ public sealed class FontScannerViewModel : ObservableObject
     public bool IsFilterTmp => ActiveFilter == FontListFilter.Tmp;
     public bool IsFilterTextCore => ActiveFilter == FontListFilter.TextCore;
     public bool IsFilterLegacy => ActiveFilter == FontListFilter.Legacy;
+    public bool IsFilterNgui => ActiveFilter == FontListFilter.Ngui;
     public bool IsFilterWithPreview => ActiveFilter == FontListFilter.WithPreview;
 
     public string FilterAllLabel => _loc.Format("Scanner.Filter.All", _allEntries.Count);
     public string FilterTmpLabel => _loc.Format("Scanner.Filter.Tmp", _allEntries.Count(e => e.FontKind == ExtractedFontKind.TextMeshPro));
     public string FilterTextCoreLabel => _loc.Format("Scanner.Filter.TextCore", _allEntries.Count(e => e.FontKind == ExtractedFontKind.TextCore));
+    public string FilterNguiLabel => _loc.Format("Scanner.Filter.Ngui", _allEntries.Count(e => e.FontKind == ExtractedFontKind.NguiFont));
     public string FilterLegacyLabel => _loc.Format("Scanner.Filter.Legacy", _allEntries.Count(e => e.FontKind == ExtractedFontKind.UnityFont));
     public string FilterPreviewLabel => _loc.Format("Scanner.Filter.WithPreview", _allEntries.Count(e => e.HasPreview));
 
@@ -532,6 +535,7 @@ public sealed class FontScannerViewModel : ObservableObject
             {
                 FontListFilter.Tmp => item.FontKind == ExtractedFontKind.TextMeshPro,
                 FontListFilter.TextCore => item.FontKind == ExtractedFontKind.TextCore,
+                FontListFilter.Ngui => item.FontKind == ExtractedFontKind.NguiFont,
                 FontListFilter.Legacy => item.FontKind == ExtractedFontKind.UnityFont,
                 FontListFilter.WithPreview => item.HasPreview,
                 _ => true
@@ -555,6 +559,7 @@ public sealed class FontScannerViewModel : ObservableObject
         OnPropertyChanged(nameof(IsFilterAll));
         OnPropertyChanged(nameof(IsFilterTmp));
         OnPropertyChanged(nameof(IsFilterTextCore));
+        OnPropertyChanged(nameof(IsFilterNgui));
         OnPropertyChanged(nameof(IsFilterLegacy));
         OnPropertyChanged(nameof(IsFilterWithPreview));
     }
@@ -568,6 +573,7 @@ public sealed class FontScannerViewModel : ObservableObject
         OnPropertyChanged(nameof(FilterAllLabel));
         OnPropertyChanged(nameof(FilterTmpLabel));
         OnPropertyChanged(nameof(FilterTextCoreLabel));
+        OnPropertyChanged(nameof(FilterNguiLabel));
         OnPropertyChanged(nameof(FilterLegacyLabel));
         OnPropertyChanged(nameof(FilterPreviewLabel));
     }

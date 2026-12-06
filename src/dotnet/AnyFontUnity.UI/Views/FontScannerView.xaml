@@ -305,6 +305,12 @@
                              CommandParameter="TextCore"/>
                 <RadioButton GroupName="ScannerFilter"
                              Style="{StaticResource FilterChipRadioStyle}"
+                             Content="{Binding FilterNguiLabel}"
+                             IsChecked="{Binding IsFilterNgui, Mode=OneWay}"
+                             Command="{Binding SetFilterCommand}"
+                             CommandParameter="Ngui"/>
+                <RadioButton GroupName="ScannerFilter"
+                             Style="{StaticResource FilterChipRadioStyle}"
                              Content="{Binding FilterLegacyLabel}"
                              IsChecked="{Binding IsFilterLegacy, Mode=OneWay}"
                              Command="{Binding SetFilterCommand}"

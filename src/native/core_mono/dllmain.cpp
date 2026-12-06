@@ -15,11 +15,13 @@
 #include "mono_tmp_patcher.h"
 #include "mono_legacy_patcher.h"
 #include "mono_textcore_patcher.h"
+#include "mono_ngui_patcher.h"
 
 namespace {
 
 using MonoVoidMethod_t = void (__cdecl*)(void* __this);
 using MonoSetterMethod_t = void (__cdecl*)(void* __this, void* value);
+using MonoUiLabelProcessText_t = void (__cdecl*)(void* __this, uint8_t legacyMode, uint8_t full);
 using MonoStaticFn1Ret_t = void* (__cdecl*)(void* arg0);
 using MonoJitInit_t = void* (__cdecl*)(const char* file);
 using MonoJitInitVersion_t = void* (__cdecl*)(const char* root_domain_name, const char* runtime_version);
@@ -38,6 +40,7 @@ afu::mono::MonoRuntimeInspector g_inspector;
 afu::mono::MonoTmpPatcher g_tmpPatcher;
 afu::mono::MonoLegacyPatcher g_legacyPatcher;
 afu::mono::MonoTextCorePatcher g_textCorePatcher;
+afu::mono::MonoNguiPatcher g_nguiPatcher;
 
 MonoJitInit_t oMonoJitInit = nullptr;
 MonoJitInitVersion_t oMonoJitInitVersion = nullptr;
@@ -59,6 +62,10 @@ MonoSetterMethod_t oUiTextOnPopulateMesh = nullptr;
 MonoSetterMethod_t oUiTextSetFont = nullptr;
 MonoSetterMethod_t oTextMeshSetFont = nullptr;
 MonoSetterMethod_t oTextMeshSetText = nullptr;
+MonoVoidMethod_t oUiLabelOnInit = nullptr;
+MonoUiLabelProcessText_t oUiLabelProcessText2 = nullptr;
+MonoSetterMethod_t oUiLabelSetBitmapFont = nullptr;
+MonoSetterMethod_t oUiLabelSetTrueTypeFont = nullptr;
 
 struct ScopedMonoThreadAttach {
     const afu::mono::MonoApi* api = nullptr;
@@ -306,6 +313,68 @@ void __cdecl hkTextMeshSetText(void* __this, void* value) {
     if (oTextMeshSetText) oTextMeshSetText(__this, value);
 }
 
+void InspectAndPatchUiLabel(void* __this, const char* hookTag) {
+    if (afu::mono::MonoNguiPatcher::IsInPatcherCallback()) {
+        return;
+    }
+    if (g_members.mUiLabelGetBitmapFont) {
+        void* bf = nullptr;
+        void* exc = nullptr;
+        if (g_api.SafeRuntimeInvoke(g_members.mUiLabelGetBitmapFont, __this, nullptr, bf, exc) && !exc && bf) {
+            g_inspector.OnNguiFont(bf);
+        }
+    }
+    if (g_nguiPatcher.IsEnabled()) {
+        g_nguiPatcher.PatchUiLabel(__this, hookTag);
+    }
+}
+
+void __cdecl hkUiLabelOnInit(void* __this) {
+    if (oUiLabelOnInit) oUiLabelOnInit(__this);
+    InspectAndPatchUiLabel(__this, "UILabel.OnInit");
+}
+
+void __cdecl hkUiLabelProcessText2(void* __this, uint8_t legacyMode, uint8_t full) {
+    InspectAndPatchUiLabel(__this, "UILabel.ProcessText");
+    if (oUiLabelProcessText2) oUiLabelProcessText2(__this, legacyMode, full);
+}
+
+void __cdecl hkUiLabelSetBitmapFont(void* __this, void* value) {
+    if (afu::mono::MonoNguiPatcher::IsInPatcherCallback()) {
+        if (oUiLabelSetBitmapFont) oUiLabelSetBitmapFont(__this, value);
+        return;
+    }
+    if (value) {
+        g_inspector.OnNguiFont(value);
+        if (g_nguiPatcher.IsEnabled()) {
+            float scale = 1.0f;
+            if (g_nguiPatcher.PatchNguiFontIfNeeded(value, &scale)) {
+                g_nguiPatcher.CalibrateUiLabelOnce(__this, scale);
+            }
+        }
+    }
+    if (oUiLabelSetBitmapFont) oUiLabelSetBitmapFont(__this, value);
+}
+
+void __cdecl hkUiLabelSetTrueTypeFont(void* __this, void* value) {
+    if (afu::mono::MonoNguiPatcher::IsInPatcherCallback() || g_nguiPatcher.IsOurFont(value)) {
+        if (oUiLabelSetTrueTypeFont) oUiLabelSetTrueTypeFont(__this, value);
+        return;
+    }
+    if (value) {
+        g_inspector.OnLegacyFont(value);
+    }
+    if (g_nguiPatcher.IsEnabled() && value) {
+        float scale = 1.0f;
+        if (void* replacement = g_nguiPatcher.ResolveReplacementForTrueTypeFont(value, &scale)) {
+            if (oUiLabelSetTrueTypeFont) oUiLabelSetTrueTypeFont(__this, replacement);
+            g_nguiPatcher.CalibrateUiLabelOnce(__this, scale);
+            return;
+        }
+    }
+    if (oUiLabelSetTrueTypeFont) oUiLabelSetTrueTypeFont(__this, value);
+}
+
 void* __cdecl hkMonoJitInit(const char* file) {
     void* domain = oMonoJitInit ? oMonoJitInit(file) : nullptr;
     if (domain) {
@@ -444,6 +513,7 @@ void InstallMonoHooks(void* domain) {
     g_tmpPatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
     g_legacyPatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
     g_textCorePatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
+    g_nguiPatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
 
     std::unordered_set<void*> hookedPtrs;
     int hookCount = 0;
@@ -472,6 +542,10 @@ void InstallMonoHooks(void* domain) {
         if (TryInstallMonoMethodHook("UnityEngine.UI.Text.set_font", g_members.mUiTextSetFont, &hkUiTextSetFont, &oUiTextSetFont, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("UnityEngine.TextMesh.set_font", g_members.mTextMeshSetFont, &hkTextMeshSetFont, &oTextMeshSetFont, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("UnityEngine.TextMesh.set_text", g_members.mTextMeshSetText, &hkTextMeshSetText, &oTextMeshSetText, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("NGUI.UILabel.OnInit", g_members.mUiLabelOnInit, &hkUiLabelOnInit, &oUiLabelOnInit, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("NGUI.UILabel.ProcessText", g_members.mUiLabelProcessText2, &hkUiLabelProcessText2, &oUiLabelProcessText2, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("NGUI.UILabel.set_bitmapFont", g_members.mUiLabelSetBitmapFont, &hkUiLabelSetBitmapFont, &oUiLabelSetBitmapFont, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("NGUI.UILabel.set_trueTypeFont", g_members.mUiLabelSetTrueTypeFont, &hkUiLabelSetTrueTypeFont, &oUiLabelSetTrueTypeFont, hookedPtrs)) ++hookCount;
     }
 
     g_logger.Info(
@@ -479,7 +553,8 @@ void InstallMonoHooks(void* domain) {
         "Enabled " + std::to_string(hookCount) + " MinHook detours (Inspector=ON, TMP=" +
         (g_tmpPatcher.IsEnabled() ? "ON" : "OFF") +
         ", LegacyUI=" + (g_legacyPatcher.IsEnabled() ? "ON" : "OFF") +
-        ", TextCore=" + (g_textCorePatcher.IsEnabled() ? "ON" : "OFF") + ").");
+        ", TextCore=" + (g_textCorePatcher.IsEnabled() ? "ON" : "OFF") +
+        ", NGUI=" + (g_nguiPatcher.IsEnabled() ? "ON" : "OFF") + ").");
 }
 
 DWORD WINAPI MonoInitThread(LPVOID /*lpParam*/) {
@@ -590,10 +665,11 @@ DWORD WINAPI MonoInitThread(LPVOID /*lpParam*/) {
         for (int elapsed = 0; elapsed < 3000 && !g_shuttingDown.load(); elapsed += 100) {
             bool hasTmp = (g_api.FindClass({"TMPro"}, "TMP_Text") != nullptr);
             bool hasUiText = (g_api.FindClass({"UnityEngine.UI"}, "Text") != nullptr);
-            if (hasTmp && hasUiText) {
+            bool hasNgui = (g_api.FindClass({"", "NGUI"}, "UILabel") != nullptr);
+            if (hasTmp && hasUiText && hasNgui) {
                 break;
             }
-            if (hasTmp || hasUiText) {
+            if (hasTmp || hasUiText || hasNgui) {
                 if (elapsedAfterFirstTextAsm < 0) {
                     elapsedAfterFirstTextAsm = 0;
                 } else {

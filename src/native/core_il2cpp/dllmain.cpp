@@ -15,6 +15,7 @@
 #include "il2cpp_tmp_patcher.h"
 #include "il2cpp_legacy_patcher.h"
 #include "il2cpp_textcore_patcher.h"
+#include "il2cpp_ngui_patcher.h"
 
 namespace {
 
@@ -22,6 +23,7 @@ using VoidMethod_t = void (*)(void* __this, void* method_info);
 using Arg1VoidMethod_t = void (*)(void* __this, void* arg0, void* method_info);
 using SetterMethod_t = void (*)(void* __this, void* value, void* method_info);
 using StaticFn1Ret_t = void* (*)(void* arg0, void* method_info);
+using UiLabelProcessText_t = void (*)(void* __this, uint8_t legacyMode, uint8_t full, void* method_info);
 using Il2CppInit_t = int (*)(const char* domain_name);
 using Il2CppInitUtf16_t = int (*)(const wchar_t* domain_name);
 
@@ -38,6 +40,7 @@ afu::il2cpp::Il2CppRuntimeInspector g_inspector;
 afu::il2cpp::Il2CppTmpPatcher g_tmpPatcher;
 afu::il2cpp::Il2CppLegacyPatcher g_legacyPatcher;
 afu::il2cpp::Il2CppTextCorePatcher g_textCorePatcher;
+afu::il2cpp::Il2CppNguiPatcher g_nguiPatcher;
 
 Il2CppInit_t oIl2CppInit = nullptr;
 Il2CppInitUtf16_t oIl2CppInitUtf16 = nullptr;
@@ -59,6 +62,10 @@ Arg1VoidMethod_t oUiTextOnPopulateMesh = nullptr;
 SetterMethod_t oUiTextSetFont = nullptr;
 SetterMethod_t oTextMeshSetFont = nullptr;
 SetterMethod_t oTextMeshSetText = nullptr;
+VoidMethod_t oUiLabelOnInit = nullptr;
+UiLabelProcessText_t oUiLabelProcessText2 = nullptr;
+SetterMethod_t oUiLabelSetBitmapFont = nullptr;
+SetterMethod_t oUiLabelSetTrueTypeFont = nullptr;
 
 std::string GetHostProcessExeName() {
     wchar_t buf[MAX_PATH]{};
@@ -273,6 +280,68 @@ void hkTextMeshSetText(void* __this, void* value, void* method_info) {
     if (oTextMeshSetText) oTextMeshSetText(__this, value, method_info);
 }
 
+void InspectAndPatchUiLabel(void* __this, const char* hookTag) {
+    if (afu::il2cpp::Il2CppNguiPatcher::IsInPatcherCallback()) {
+        return;
+    }
+    if (g_members.mUiLabelGetBitmapFont) {
+        void* bf = nullptr;
+        void* exc = nullptr;
+        if (g_api.SafeRuntimeInvoke(g_members.mUiLabelGetBitmapFont, __this, nullptr, bf, exc) && !exc && bf) {
+            g_inspector.OnNguiFont(bf);
+        }
+    }
+    if (g_nguiPatcher.IsEnabled()) {
+        g_nguiPatcher.PatchUiLabel(__this, hookTag);
+    }
+}
+
+void hkUiLabelOnInit(void* __this, void* method_info) {
+    if (oUiLabelOnInit) oUiLabelOnInit(__this, method_info);
+    InspectAndPatchUiLabel(__this, "UILabel.OnInit");
+}
+
+void hkUiLabelProcessText2(void* __this, uint8_t legacyMode, uint8_t full, void* method_info) {
+    InspectAndPatchUiLabel(__this, "UILabel.ProcessText");
+    if (oUiLabelProcessText2) oUiLabelProcessText2(__this, legacyMode, full, method_info);
+}
+
+void hkUiLabelSetBitmapFont(void* __this, void* value, void* method_info) {
+    if (afu::il2cpp::Il2CppNguiPatcher::IsInPatcherCallback()) {
+        if (oUiLabelSetBitmapFont) oUiLabelSetBitmapFont(__this, value, method_info);
+        return;
+    }
+    if (value) {
+        g_inspector.OnNguiFont(value);
+        if (g_nguiPatcher.IsEnabled()) {
+            float scale = 1.0f;
+            if (g_nguiPatcher.PatchNguiFontIfNeeded(value, &scale)) {
+                g_nguiPatcher.CalibrateUiLabelOnce(__this, scale);
+            }
+        }
+    }
+    if (oUiLabelSetBitmapFont) oUiLabelSetBitmapFont(__this, value, method_info);
+}
+
+void hkUiLabelSetTrueTypeFont(void* __this, void* value, void* method_info) {
+    if (afu::il2cpp::Il2CppNguiPatcher::IsInPatcherCallback() || g_nguiPatcher.IsOurFont(value)) {
+        if (oUiLabelSetTrueTypeFont) oUiLabelSetTrueTypeFont(__this, value, method_info);
+        return;
+    }
+    if (value) {
+        g_inspector.OnLegacyFont(value);
+    }
+    if (g_nguiPatcher.IsEnabled() && value) {
+        float scale = 1.0f;
+        if (void* replacement = g_nguiPatcher.ResolveReplacementForTrueTypeFont(value, &scale)) {
+            if (oUiLabelSetTrueTypeFont) oUiLabelSetTrueTypeFont(__this, replacement, method_info);
+            g_nguiPatcher.CalibrateUiLabelOnce(__this, scale);
+            return;
+        }
+    }
+    if (oUiLabelSetTrueTypeFont) oUiLabelSetTrueTypeFont(__this, value, method_info);
+}
+
 bool IsTrivialRetStub(void* targetPtr) {
     if (!targetPtr) {
         return true;
@@ -361,6 +430,7 @@ void InstallInspectorHooksOnDomain(void* domain, const char* triggerSource) {
     g_tmpPatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
     g_legacyPatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
     g_textCorePatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
+    g_nguiPatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
 
     std::unordered_set<void*> hookedPtrs;
     int hookCount = 0;
@@ -389,6 +459,10 @@ void InstallInspectorHooksOnDomain(void* domain, const char* triggerSource) {
         if (TryInstallMethodHook("UnityEngine.UI.Text.set_font", g_members.mUiTextSetFont, &hkUiTextSetFont, &oUiTextSetFont, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("UnityEngine.TextMesh.set_font", g_members.mTextMeshSetFont, &hkTextMeshSetFont, &oTextMeshSetFont, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("UnityEngine.TextMesh.set_text", g_members.mTextMeshSetText, &hkTextMeshSetText, &oTextMeshSetText, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("NGUI.UILabel.OnInit", g_members.mUiLabelOnInit, &hkUiLabelOnInit, &oUiLabelOnInit, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("NGUI.UILabel.ProcessText", g_members.mUiLabelProcessText2, &hkUiLabelProcessText2, &oUiLabelProcessText2, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("NGUI.UILabel.set_bitmapFont", g_members.mUiLabelSetBitmapFont, &hkUiLabelSetBitmapFont, &oUiLabelSetBitmapFont, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("NGUI.UILabel.set_trueTypeFont", g_members.mUiLabelSetTrueTypeFont, &hkUiLabelSetTrueTypeFont, &oUiLabelSetTrueTypeFont, hookedPtrs)) ++hookCount;
     }
 
     g_logger.Info(
@@ -396,7 +470,8 @@ void InstallInspectorHooksOnDomain(void* domain, const char* triggerSource) {
         "Enabled " + std::to_string(hookCount) + " MinHook detours (Inspector=ON, TMP=" +
         (g_tmpPatcher.IsEnabled() ? "ON" : "OFF") +
         ", LegacyUI=" + (g_legacyPatcher.IsEnabled() ? "ON" : "OFF") +
-        ", TextCore=" + (g_textCorePatcher.IsEnabled() ? "ON" : "OFF") + ").");
+        ", TextCore=" + (g_textCorePatcher.IsEnabled() ? "ON" : "OFF") +
+        ", NGUI=" + (g_nguiPatcher.IsEnabled() ? "ON" : "OFF") + ").");
 }
 
 int hkIl2CppInit(const char* domainName) {

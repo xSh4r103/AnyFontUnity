@@ -51,6 +51,7 @@ public sealed class FontEntryViewModel : ObservableObject
     {
         ExtractedFontKind.TextCore => _loc.Get("Scanner.Badge.TextCore"),
         ExtractedFontKind.UnityFont => _loc.Get("Scanner.Badge.LegacyFont"),
+        ExtractedFontKind.NguiFont => _loc.Get("Scanner.Badge.Ngui"),
         _ => _loc.Get("Scanner.Badge.Tmp")
     };
 

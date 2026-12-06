@@ -24,6 +24,13 @@ public sealed record FontCoverageReport(
 
 public sealed record MaskedTextSegment(string Text, bool IsMissing);
 
+public sealed record LanguageMissingGlyphsResult(
+    string Code,
+    string DisplayName,
+    int SupportedChars,
+    int TotalProbeChars,
+    IReadOnlyList<string> MissingCharacters);
+
 /// <summary>
 /// Reads true OpenType/TrueType <c>cmap</c> codepoint coverage (or cached <c>metrics.json</c> characters),
 /// evaluates support across major game localization languages, and masks missing glyphs with <c>?</c>
@@ -43,7 +50,7 @@ public static class FontCoverageAnalyzer
         new("en", "English", "New Game", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789", 1.0),
         new("vi", "Tiếng Việt", "Trò chơi mới", "ăâđêôơưáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ", 1.0),
         new("zh-CN", "简体中文", "新游戏", "新游戏继续设置开始确认取消菜单声音画面语言保存读取", 0.9),
-        new("ru", "Русский", "Новая игра", "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэюя", 0.95),
+        new("ru", "Русский", "Новая игра", "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя", 0.95),
         new("ja", "日本語", "ニューゲーム", "あいうえおかきくけこアイウエオカキクケコニューゲーム設定開始", 0.9),
         new("ko", "한국어", "새 게임", "새게임계속설정시작확인취소메뉴소리화면언어저장불러오기", 0.9)
     ];
@@ -235,6 +242,47 @@ public static class FontCoverageAnalyzer
         }
 
         return new FontCoverageReport(items, HasRealCodepointData: true);
+    }
+
+    /// <summary>
+    /// Returns coverage counts and up to <paramref name="maxSamples"/> specific missing characters
+    /// for <paramref name="languageCode"/> so compatibility checks can point out exact missing glyphs.
+    /// </summary>
+    public static LanguageMissingGlyphsResult FindMissingCharactersForLanguage(
+        IReadOnlySet<int> supportedCodepoints,
+        string? languageCode,
+        int maxSamples = 12)
+    {
+        ArgumentNullException.ThrowIfNull(supportedCodepoints);
+
+        LanguageProbeSpec spec = ProbeSpecs.FirstOrDefault(p => p.Code.Equals(languageCode, StringComparison.OrdinalIgnoreCase))
+                                 ?? ProbeSpecs[0];
+
+        int total = 0;
+        int supported = 0;
+        var missing = new List<string>();
+        var seenMissing = new HashSet<int>();
+        int sampleLimit = Math.Max(0, maxSamples);
+
+        foreach (Rune rune in spec.ProbeCharacters.EnumerateRunes())
+        {
+            total++;
+            if (supportedCodepoints.Contains(rune.Value))
+            {
+                supported++;
+            }
+            else if (missing.Count < sampleLimit && seenMissing.Add(rune.Value))
+            {
+                missing.Add(rune.ToString());
+            }
+        }
+
+        return new LanguageMissingGlyphsResult(
+            spec.Code,
+            spec.DisplayName,
+            supported,
+            total,
+            missing);
     }
 
     /// <summary>

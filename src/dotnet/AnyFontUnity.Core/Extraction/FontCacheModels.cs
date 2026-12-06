@@ -4,7 +4,8 @@ public enum ExtractedFontKind
 {
     UnityFont = 0,
     TextMeshPro = 1,
-    TextCore = 2
+    TextCore = 2,
+    NguiFont = 3
 }
 
 public enum FontAtlasChannelMode

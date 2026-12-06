@@ -112,6 +112,31 @@ struct ResolvedUnityMembers {
     void* klassTexture = nullptr;
     void* mTextureGetWidth = nullptr;
     void* mTextureGetHeight = nullptr;
+
+    struct NguiFontClassMembers {
+        void* klass = nullptr;
+        void* mGetDefaultSize = nullptr;
+        void* mSetDefaultSize = nullptr;
+        void* mGetDynamicFont = nullptr;
+        void* mSetDynamicFont = nullptr;
+        void* mSetAtlas = nullptr;
+        void* mSetMaterial = nullptr;
+        void* mMarkAsChanged = nullptr;
+    };
+
+    NguiFontClassMembers nguiFont;
+    NguiFontClassMembers nguiFontSO;
+
+    void* klassUiLabel = nullptr;
+    void* mUiLabelOnInit = nullptr;
+    void* mUiLabelProcessText2 = nullptr;
+    void* mUiLabelGetBitmapFont = nullptr;
+    void* mUiLabelSetBitmapFont = nullptr;
+    void* mUiLabelGetTrueTypeFont = nullptr;
+    void* mUiLabelSetTrueTypeFont = nullptr;
+    void* mUiLabelGetFontSize = nullptr;
+    void* mUiLabelSetFontSize = nullptr;
+    void* mUiLabelMarkAsChanged = nullptr;
 };
 
 class Il2CppRuntimeInspector {
@@ -129,6 +154,7 @@ public:
     void OnLegacyUiTextComponent(void* uiText);
     void OnLegacyTextMeshComponent(void* textMesh);
     void OnLegacyFont(void* fontObj);
+    void OnNguiFont(void* nguiFontObj);
 
     const ResolvedUnityMembers* Members() const { return members_; }
     const Il2CppApi* Api() const { return api_; }

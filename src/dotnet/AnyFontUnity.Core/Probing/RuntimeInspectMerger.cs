@@ -241,7 +241,8 @@ public static class RuntimeInspectMerger
         (engine ?? string.Empty).Trim().ToLowerInvariant() switch
         {
             "textcore" => ExtractedFontKind.TextCore,
-            "legacy" => ExtractedFontKind.UnityFont,
+            "legacy" or "legacy_ui" => ExtractedFontKind.UnityFont,
+            "ngui" => ExtractedFontKind.NguiFont,
             _ => ExtractedFontKind.TextMeshPro
         };
 
@@ -251,6 +252,7 @@ public static class RuntimeInspectMerger
             "static" => "Static",
             "dynamic" => "Dynamic",
             "dynamicos" => "DynamicOS",
+            "bitmap" => string.IsNullOrWhiteSpace(fallback) ? "NGUI Bitmap" : fallback,
             _ => string.IsNullOrWhiteSpace(fallback) ? "Dynamic" : fallback
         };
 

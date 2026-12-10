@@ -64,7 +64,7 @@ Most Unity games ship with static TextMeshPro font atlases covering only ASCII o
 - Built-in **Static Font Scanner**, **Offline Font Compatibility Checker**, and **Side-by-Side Matcher** let you inspect each font extracted from `.assets` / Addressables bundles, verify GDI compatibility and glyph coverage (`?` indicator), preview Cap-Height and Baseline alignment, and apply one-click `Auto-Match` scale/line-height suggestions before launching the game.
 - **Per-process virtual OS font lookup** lets legacy `UI.Text` and OS font fallbacks read `.ttf`/`.otf` files from `AnyFontUnity/fonts/` without installing fonts into Windows.
 - **8 optional OFL Font Packs** (`Latin/VI/RU`, `RPG & Fantasy`, `Pixel/Retro`, `Sci-Fi`, `Handwritten/Horror`, `ZH-CN`, `JA`, `KO`) downloadable inside the app from Google Fonts.
-- Runs **portable and self-contained** on Windows 10/11 x64 (no `.NET Runtime` setup needed), with 6 UI languages (`EN`, `VI`, `ZH-CN`, `RU`, `JA`, `KO`), Dark/Light/System themes, automatic GitHub release checks (with Markdown release notes, a 24-hour snooze option, and 1-click updates), and offline `.txt` bug report export.
+- Runs **portable and self-contained** on Windows 10/11 x64 (no `.NET Runtime` setup needed), with 6 UI languages (`EN`, `VI`, `ZH-CN`, `RU`, `JA`, `KO`).
 
 ## Compatibility
 

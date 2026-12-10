@@ -34,6 +34,8 @@ internal static class Program
         {
             "detect" => RunDetect(args[1..]),
             "scan" => RunScan(args[1..]),
+            "scan-textures" => RunScanTextures(args[1..]),
+            "export-texture" => RunExportTexture(args[1..]),
             "merge-inspect" => RunMergeInspect(args[1..]),
             "probe" => RunProbe(args[1..]),
             "apply" => RunApply(args[1..]),
@@ -526,6 +528,11 @@ internal static class Program
                 {
                     m.FontPath = tempStore.ResolveFontPath(m.FontPath);
                 }
+
+                foreach (TextureMatchRule t in profile.TextureMappings)
+                {
+                    t.ReplacementImagePath = tempStore.ResolveFontPath(t.ReplacementImagePath);
+                }
             }
         }
         else
@@ -551,10 +558,11 @@ internal static class Program
         else if (result.Success)
         {
             Console.WriteLine($"[APPLY OK] {detected.GameInfo.DisplayName}");
-            Console.WriteLine($"  Proxy:  {result.DeployedProxyPath}");
-            Console.WriteLine($"  Core:   {result.DeployedCorePath}");
-            Console.WriteLine($"  Config: {result.DeployedConfigPath}");
-            Console.WriteLine($"  Fonts:  {result.CopiedFontCount}");
+            Console.WriteLine($"  Proxy:    {result.DeployedProxyPath}");
+            Console.WriteLine($"  Core:     {result.DeployedCorePath}");
+            Console.WriteLine($"  Config:   {result.DeployedConfigPath}");
+            Console.WriteLine($"  Fonts:    {result.CopiedFontCount}");
+            Console.WriteLine($"  Textures: {result.CopiedTextureCount}");
         }
         else
         {
@@ -562,6 +570,158 @@ internal static class Program
         }
 
         return result.Success ? 0 : 1;
+    }
+
+    private static int RunScanTextures(string[] args)
+    {
+        bool asJson = false;
+        bool includeAddressables = true;
+        bool uiOnly = false;
+        string cacheRoot = Path.Combine(AppContext.BaseDirectory, "cache");
+        var targets = new List<string>();
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (string.Equals(arg, "--json", StringComparison.OrdinalIgnoreCase)) asJson = true;
+            else if (string.Equals(arg, "--no-addressables", StringComparison.OrdinalIgnoreCase)) includeAddressables = false;
+            else if (string.Equals(arg, "--ui-only", StringComparison.OrdinalIgnoreCase)) uiOnly = true;
+            else if (string.Equals(arg, "--out", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) cacheRoot = Path.GetFullPath(args[++i]);
+            else targets.Add(arg);
+        }
+
+        if (targets.Count == 0)
+        {
+            return PrintUsageAndFail();
+        }
+
+        var manifests = new List<TextureCacheManifest>();
+        bool anyFailed = false;
+        var options = new TextureScanOptions(cacheRoot, includeAddressables);
+
+        foreach (string target in targets)
+        {
+            GameDetectionResult detected = UnityGameDetector.Detect(target);
+            if (!detected.IsSuccess || detected.GameInfo is null)
+            {
+                anyFailed = true;
+                if (!asJson) PrintHumanDetectResult(detected);
+                continue;
+            }
+
+            TextureCacheManifest manifest = StaticTextureExtractor.ScanToCache(detected.GameInfo, options);
+            manifests.Add(manifest);
+
+            if (!asJson)
+            {
+                var shown = uiOnly
+                    ? manifest.Textures.Where(t => t.IsUiCandidate).ToList()
+                    : manifest.Textures;
+
+                int texCount = manifest.Textures.Count(t => t.Kind == ExtractedTextureKind.Texture2D);
+                int spriteCount = manifest.Textures.Count - texCount;
+                Console.WriteLine(new string('=', 88));
+                Console.WriteLine($"[SCAN-TEXTURES] {manifest.DisplayName} [{manifest.GameId}] | {manifest.UnityVersion} | {manifest.Backend}");
+                Console.WriteLine($"  CacheDir:   {Path.Combine(cacheRoot, detected.GameInfo.GameId)}");
+                Console.WriteLine($"  Stats:      Assets={manifest.ScannedAssetFiles}, Bundles={manifest.ScannedBundleFiles}, BaseTex={texCount}, Sprites={spriteCount}, Time={manifest.ElapsedMilliseconds} ms");
+
+                foreach ((ExtractedTextureEntry entry, int idx) in shown.Take(60).Select((e, idx) => (e, idx + 1)))
+                {
+                    string extra = entry.Kind == ExtractedTextureKind.Texture2D
+                        ? $"Children={entry.ChildSpriteCount}, Fmt={entry.TextureFormat}"
+                        : $"Parent={entry.ParentTextureName} @ ({entry.CropX},{entry.CropY} {entry.CropWidth}x{entry.CropHeight})";
+                    Console.WriteLine($"  {idx,3}. [{entry.Kind}] {entry.Name} ({entry.Width}x{entry.Height}) | {extra} | Src={entry.SourceAssetFile}");
+                }
+
+                if (shown.Count > 60)
+                {
+                    Console.WriteLine($"  ... and {shown.Count - 60} more entries in textures_manifest.json.");
+                }
+            }
+        }
+
+        if (asJson)
+        {
+            Console.WriteLine(JsonSerializer.Serialize(manifests, JsonOptions));
+        }
+
+        return anyFailed ? 1 : 0;
+    }
+
+    private static int RunExportTexture(string[] args)
+    {
+        string? nameQuery = null;
+        string? outPath = null;
+        string cacheRoot = Path.Combine(AppContext.BaseDirectory, "cache");
+        string? target = null;
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (string.Equals(arg, "--name", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) nameQuery = args[++i];
+            else if (string.Equals(arg, "--out", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) outPath = Path.GetFullPath(args[++i]);
+            else if (string.Equals(arg, "--cache", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) cacheRoot = Path.GetFullPath(args[++i]);
+            else target = arg;
+        }
+
+        if (string.IsNullOrWhiteSpace(target) || string.IsNullOrWhiteSpace(nameQuery) || string.IsNullOrWhiteSpace(outPath))
+        {
+            return PrintUsageAndFail();
+        }
+
+        GameDetectionResult detected = UnityGameDetector.Detect(target);
+        if (!detected.IsSuccess || detected.GameInfo is null)
+        {
+            PrintHumanDetectResult(detected);
+            return 1;
+        }
+
+        TextureCacheManifest? manifest = StaticTextureExtractor.TryLoadManifest(cacheRoot, detected.GameInfo.GameId);
+        manifest ??= StaticTextureExtractor.ScanToCache(detected.GameInfo, new TextureScanOptions(cacheRoot));
+
+        List<ExtractedTextureEntry> matches = manifest.Textures
+            .Where(t => string.Equals(t.Name, nameQuery, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(t.Id, nameQuery, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        if (matches.Count == 0)
+        {
+            matches = manifest.Textures
+                .Where(t => t.Name.Contains(nameQuery, StringComparison.OrdinalIgnoreCase))
+                .Take(20)
+                .ToList();
+        }
+
+        if (matches.Count == 0)
+        {
+            Console.Error.WriteLine($"No texture/sprite matching '{nameQuery}' found.");
+            return 1;
+        }
+
+        if (outPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) && matches.Count == 1)
+        {
+            byte[]? png = StaticTextureExtractor.ExtractEntryPngBytes(detected.GameInfo, matches[0], out string? err);
+            if (png is null)
+            {
+                Console.Error.WriteLine($"Export failed: {err}");
+                return 1;
+            }
+
+            string? dir = Path.GetDirectoryName(outPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllBytes(outPath, png);
+            Console.WriteLine($"[EXPORT OK] {matches[0].Name} ({matches[0].Width}x{matches[0].Height}) -> {outPath}");
+            return 0;
+        }
+
+        IReadOnlyList<string> files = StaticTextureExtractor.ExportEntriesToDirectory(detected.GameInfo, matches, outPath);
+        Console.WriteLine($"[EXPORT OK] Exported {files.Count} file(s) to {outPath}");
+        foreach (string f in files)
+        {
+            Console.WriteLine($"  - {f}");
+        }
+
+        return files.Count > 0 ? 0 : 1;
     }
 
     private static int PrintUsageAndFail()
@@ -577,6 +737,8 @@ internal static class Program
         Console.WriteLine("  AnyFontUnity.Cli detect <path1> [path2 ...] [--json]");
         Console.WriteLine("  AnyFontUnity.Cli detect --scan-dir <gamesRootDir> [--json]");
         Console.WriteLine("  AnyFontUnity.Cli scan <gamePath1> [...] [--out <cacheRoot>] [--no-addressables] [--max-bundles <N>] [--json]");
+        Console.WriteLine("  AnyFontUnity.Cli scan-textures <gamePath1> [...] [--out <cacheRoot>] [--no-addressables] [--ui-only] [--json]");
+        Console.WriteLine("  AnyFontUnity.Cli export-texture <gamePath> --name <query> --out <dirOrPng> [--cache <cacheRoot>]");
         Console.WriteLine("  AnyFontUnity.Cli merge-inspect <gamePath> [--inspect <inspect.json>] [--out <cacheRoot>] [--json]");
         Console.WriteLine("  AnyFontUnity.Cli probe <gamePath> [--core-root <coreDir>] [--out <cacheRoot>] [--proxy <winhttp.dll|version.dll>] [--launch] [--timeout <sec>] [--keep-files] [--json]");
         Console.WriteLine("  AnyFontUnity.Cli apply <gamePath> [--profile <profile.json>] [--core-dir <coreDir>] [--proxy auto|winhttp.dll|version.dll] [--json]");

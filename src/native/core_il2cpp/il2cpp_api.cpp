@@ -166,6 +166,54 @@ bool SafeFieldGetFloatRaw(Il2CppApi::field_get_value_t fn, void* obj, void* fiel
     }
 }
 
+bool SafeGetIl2CppSystemTypeRaw(
+    Il2CppApi::class_get_type_t getTypeFn,
+    Il2CppApi::type_get_object_t getObjFn,
+    void* klass,
+    void** outTypeObj) {
+    *outTypeObj = nullptr;
+    if (!getTypeFn || !getObjFn || !klass) {
+        return false;
+    }
+    __try {
+        const void* il2cppType = getTypeFn(klass);
+        if (!il2cppType) {
+            return false;
+        }
+        *outTypeObj = getObjFn(il2cppType);
+        return *outTypeObj != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *outTypeObj = nullptr;
+        return false;
+    }
+}
+
+bool SafeReadIl2CppArrayLengthRaw(Il2CppApi::array_length_t lenFn, void* arrObj, uint32_t* outLen) {
+    *outLen = 0;
+    if (!lenFn || !arrObj) {
+        return false;
+    }
+    __try {
+        *outLen = lenFn(arrObj);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *outLen = 0;
+        return false;
+    }
+}
+
+bool SafeReadIl2CppArrayElementRaw(void* arrObj, size_t index, void** outElem) {
+    *outElem = nullptr;
+    __try {
+        constexpr size_t kArrayHeaderBytes = sizeof(void*) * 4;
+        *outElem = *reinterpret_cast<void**>(reinterpret_cast<char*>(arrObj) + kArrayHeaderBytes + index * sizeof(void*));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *outElem = nullptr;
+        return false;
+    }
+}
+
 } // namespace
 
 bool Il2CppApi::Resolve(HMODULE hGameAssembly, std::string& outMissingRequired) {
@@ -232,6 +280,9 @@ bool Il2CppApi::Resolve(HMODULE hGameAssembly, std::string& outMissingRequired) 
     gchandle_new = reinterpret_cast<gchandle_new_t>(load("il2cpp_gchandle_new"));
     resolve_icall = reinterpret_cast<resolve_icall_t>(load("il2cpp_resolve_icall"));
     array_new = reinterpret_cast<array_new_t>(load("il2cpp_array_new"));
+    array_length = reinterpret_cast<array_length_t>(load("il2cpp_array_length"));
+    class_get_type = reinterpret_cast<class_get_type_t>(load("il2cpp_class_get_type"));
+    type_get_object = reinterpret_cast<type_get_object_t>(load("il2cpp_type_get_object"));
 
     auto checkReq = [&outMissingRequired](const void* fn, const char* name) {
         if (!fn) {
@@ -662,6 +713,104 @@ void* Il2CppApi::CreateManagedByteArray(void* domain, const uint8_t* data, size_
         return nullptr;
     }
     return arr;
+}
+
+void* Il2CppApi::GetSystemTypeObject(void* domain, void* klass) const {
+    if (!klass) {
+        return nullptr;
+    }
+
+    void* typeObj = nullptr;
+    if (SafeGetIl2CppSystemTypeRaw(class_get_type, type_get_object, klass, &typeObj) && typeObj) {
+        return typeObj;
+    }
+
+    if (domain && class_get_name && class_get_namespace) {
+        const char* ns = class_get_namespace(klass);
+        const char* name = class_get_name(klass);
+        if (name && name[0]) {
+            void* sysTypeClass = FindClass(domain, {"System"}, "Type");
+            void* mGetType = sysTypeClass ? FindMethodBySignature(sysTypeClass, "GetType", 1, "String") : nullptr;
+            if (mGetType) {
+                std::string fullName = (ns && ns[0]) ? (std::string(ns) + "." + name) : std::string(name);
+                const char* candidates[3] = {"", "UnityEngine.CoreModule", "UnityEngine"};
+                for (const char* asmName : candidates) {
+                    std::string qName = (asmName[0]) ? (fullName + ", " + asmName) : fullName;
+                    void* strArg = NewStringUtf8(qName);
+                    if (!strArg) continue;
+                    void* args[1] = {strArg};
+                    void* res = nullptr;
+                    void* exc = nullptr;
+                    if (SafeRuntimeInvoke(mGetType, nullptr, args, res, exc) && !exc && res) {
+                        return res;
+                    }
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+bool Il2CppApi::ReadManagedObjectArray(void* domain, void* arrObj, std::vector<void*>& outItems) const {
+    outItems.clear();
+    if (reinterpret_cast<uintptr_t>(arrObj) < 0x10000u) {
+        return false;
+    }
+
+    constexpr uint32_t kMaxArrayItems = 65536;
+    uint32_t len = 0;
+    bool gotLen = SafeReadIl2CppArrayLengthRaw(array_length, arrObj, &len);
+
+    void* mGetValue = nullptr;
+    if (!gotLen) {
+        if (!domain) {
+            return false;
+        }
+        void* sysArrayClass = FindClass(domain, {"System"}, "Array");
+        if (!sysArrayClass) {
+            return false;
+        }
+        void* mGetLength = FindMethod(sysArrayClass, "get_Length", 0);
+        mGetValue = FindMethodBySignature(sysArrayClass, "GetValue", 1, "Int32");
+        if (!mGetLength || !mGetValue) {
+            return false;
+        }
+        void* lenRes = nullptr;
+        void* lenExc = nullptr;
+        int32_t lenI32 = 0;
+        if (!SafeRuntimeInvoke(mGetLength, arrObj, nullptr, lenRes, lenExc) || lenExc || !lenRes || !ReadBoxedInt32(lenRes, lenI32) || lenI32 < 0) {
+            return false;
+        }
+        len = static_cast<uint32_t>(lenI32);
+    }
+
+    if (len > kMaxArrayItems) {
+        len = kMaxArrayItems;
+    }
+    outItems.reserve(len);
+
+    if (gotLen) {
+        for (uint32_t i = 0; i < len; ++i) {
+            void* elem = nullptr;
+            if (!SafeReadIl2CppArrayElementRaw(arrObj, i, &elem)) {
+                return false;
+            }
+            outItems.push_back(elem);
+        }
+        return true;
+    }
+
+    for (uint32_t i = 0; i < len; ++i) {
+        int32_t idx = static_cast<int32_t>(i);
+        void* args[1] = {&idx};
+        void* res = nullptr;
+        void* exc = nullptr;
+        if (!SafeRuntimeInvoke(mGetValue, arrObj, args, res, exc) || exc) {
+            return false;
+        }
+        outItems.push_back(res);
+    }
+    return true;
 }
 
 } // namespace afu::il2cpp

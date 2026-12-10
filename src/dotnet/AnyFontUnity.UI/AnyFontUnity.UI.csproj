@@ -8,16 +8,16 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>AnyFontUnity</AssemblyName>
     <ApplicationIcon>Assets\AnyFontUnity.ico</ApplicationIcon>
-    <Version>2.0.0-beta.2</Version>
+    <Version>2.0.0-beta.3</Version>
     <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.2</FileVersion>
-    <InformationalVersion>2.0.0-beta.2</InformationalVersion>
+    <FileVersion>2.0.0.3</FileVersion>
+    <InformationalVersion>2.0.0-beta.3</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>AnyFontUnity</Product>
     <Company>Sh4r</Company>
     <Authors>Sh4r</Authors>
     <Copyright>Copyright (c) 2026 Sh4r</Copyright>
-    <Description>Runtime Font Replacer for Unity Games (IL2CPP / Mono / TextMeshPro / TextCore / Legacy UI / NGUI)</Description>
+    <Description>Runtime Font &amp; Image Replacer for Unity Games (IL2CPP / Mono / TextMeshPro / TextCore / Legacy UI / NGUI)</Description>
   </PropertyGroup>
 
   <ItemGroup>

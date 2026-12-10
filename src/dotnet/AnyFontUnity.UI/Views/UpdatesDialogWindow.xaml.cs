@@ -100,6 +100,7 @@ public partial class UpdatesDialogWindow : Window, INotifyPropertyChanged
     public ICommand OpenReleaseUrlCommand { get; }
 
     public bool RestartRequestedForUpdate { get; private set; }
+    public bool SnoozeOneDayRequested { get; private set; }
 
     public bool IsChecking
     {
@@ -345,6 +346,18 @@ public partial class UpdatesDialogWindow : Window, INotifyPropertyChanged
         {
             _toastService.ShowError(_loc.Format("Toast.OpenUrlFailed", ex.Message));
         }
+    }
+
+    private void OnSnoozeOneDayClick(object sender, RoutedEventArgs e)
+    {
+        if (!IsNotBusy)
+        {
+            return;
+        }
+
+        SnoozeOneDayRequested = true;
+        DialogResult = false;
+        Close();
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e)

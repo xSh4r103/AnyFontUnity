@@ -24,6 +24,9 @@ public sealed class RuntimeConfig
 
     [JsonPropertyName("font_mappings")]
     public List<FontMappingEntry> FontMappings { get; set; } = [];
+
+    [JsonPropertyName("texture_mappings")]
+    public List<TextureMappingEntry> TextureMappings { get; set; } = [];
 }
 
 public sealed class GameInfoConfig
@@ -120,6 +123,24 @@ public sealed class FontMappingEntry
 
     [JsonPropertyName("clone_material_properties")]
     public bool CloneMaterialProperties { get; set; } = true;
+
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; } = true;
+}
+
+public sealed class TextureMappingEntry
+{
+    [JsonPropertyName("texture_name")]
+    public string TextureName { get; set; } = string.Empty;
+
+    [JsonPropertyName("orig_width")]
+    public int OrigWidth { get; set; }
+
+    [JsonPropertyName("orig_height")]
+    public int OrigHeight { get; set; }
+
+    [JsonPropertyName("image_file")]
+    public string ImageFile { get; set; } = string.Empty;
 
     [JsonPropertyName("enabled")]
     public bool Enabled { get; set; } = true;

@@ -28,6 +28,10 @@ public sealed class AppSettings
     public double WindowWidth { get; set; } = DefaultWindowWidth;
     public double WindowHeight { get; set; } = DefaultWindowHeight;
     public bool IsMaximized { get; set; }
+    public DateTimeOffset? UpdateReminderSnoozedUntilUtc { get; set; }
+
+    public bool ShouldShowAutoUpdateReminder(DateTimeOffset utcNow)
+        => !UpdateReminderSnoozedUntilUtc.HasValue || utcNow >= UpdateReminderSnoozedUntilUtc.Value;
 
     public AppSettings Clone() => new()
     {
@@ -38,7 +42,8 @@ public sealed class AppSettings
         LastSelectedGameId = LastSelectedGameId,
         WindowWidth = WindowWidth,
         WindowHeight = WindowHeight,
-        IsMaximized = IsMaximized
+        IsMaximized = IsMaximized,
+        UpdateReminderSnoozedUntilUtc = UpdateReminderSnoozedUntilUtc
     };
 
     public AppSettings Normalize()
@@ -60,7 +65,8 @@ public sealed class AppSettings
             LastSelectedGameId = string.IsNullOrWhiteSpace(LastSelectedGameId) ? null : LastSelectedGameId.Trim(),
             WindowWidth = double.IsFinite(WindowWidth) && WindowWidth >= 940 ? Math.Min(WindowWidth, 3840) : DefaultWindowWidth,
             WindowHeight = double.IsFinite(WindowHeight) && WindowHeight >= 580 ? Math.Min(WindowHeight, 2160) : DefaultWindowHeight,
-            IsMaximized = IsMaximized
+            IsMaximized = IsMaximized,
+            UpdateReminderSnoozedUntilUtc = UpdateReminderSnoozedUntilUtc
         };
     }
 }

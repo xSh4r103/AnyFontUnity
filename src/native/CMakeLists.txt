@@ -47,6 +47,8 @@ add_library(afu_common STATIC
     common/afu_logger.cpp
     common/afu_contracts.h
     common/afu_contracts.cpp
+    common/afu_png_decoder.h
+    common/afu_png_decoder.cpp
     common/afu_proxy_bootstrap.h
     common/afu_proxy_bootstrap.cpp
 )
@@ -54,6 +56,7 @@ target_include_directories(afu_common PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/common"
     "${THIRD_PARTY_DIR}"
 )
+target_link_libraries(afu_common PUBLIC windowscodecs ole32)
 if(MSVC)
     target_compile_options(afu_common PRIVATE /W4 /utf-8)
 endif()
@@ -101,6 +104,8 @@ add_library(core_il2cpp SHARED
     core_il2cpp/il2cpp_textcore_patcher.cpp
     core_il2cpp/il2cpp_ngui_patcher.h
     core_il2cpp/il2cpp_ngui_patcher.cpp
+    core_il2cpp/il2cpp_texture_patcher.h
+    core_il2cpp/il2cpp_texture_patcher.cpp
 )
 set_target_properties(core_il2cpp PROPERTIES OUTPUT_NAME "afu_core_il2cpp")
 target_link_libraries(core_il2cpp PRIVATE afu_common minhook gdi32)
@@ -128,6 +133,8 @@ add_library(core_mono SHARED
     core_mono/mono_textcore_patcher.cpp
     core_mono/mono_ngui_patcher.h
     core_mono/mono_ngui_patcher.cpp
+    core_mono/mono_texture_patcher.h
+    core_mono/mono_texture_patcher.cpp
 )
 set_target_properties(core_mono PROPERTIES OUTPUT_NAME "afu_core_mono")
 target_link_libraries(core_mono PRIVATE afu_common minhook gdi32)

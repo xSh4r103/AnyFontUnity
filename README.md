@@ -1,7 +1,7 @@
 <div align="center">
   <img src="src/dotnet/AnyFontUnity.UI/Assets/anyfontunity-512.png" alt="AnyFontUnity Logo" width="112" />
   <h1>AnyFontUnity</h1>
-  <p><strong>Runtime font replacement tool for Unity PC games (Unity 5.5 to 6.3)</strong></p>
+  <p><strong>Runtime font and image replacement tool for Unity PC games (Unity 5.5 to 6.3)</strong></p>
 
   <p>
     <a href="https://github.com/xSh4r103/AnyFontUnity/releases">
@@ -19,9 +19,9 @@
 
 ## Overview
 
-AnyFontUnity replaces fonts in Unity games at runtime in memory. You do not need to unpack, edit, or repack `.assets`, `.bundle`, or `globalgamemanagers` files on disk.
+AnyFontUnity replaces fonts and UI images in Unity games at runtime in memory, so `.assets`, `.bundle`, and `globalgamemanagers` stay untouched.
 
-Most Unity games ship with static TextMeshPro font atlases that only include ASCII or a few hundred characters. When translating a game into Vietnamese, Chinese, Japanese, Korean, or Russian, missing glyphs show up as `□` boxes. AnyFontUnity loads alongside the game via a small proxy DLL, hooks Unity's font APIs after startup, and swaps or falls back to any `.ttf` / `.otf` font you pick.
+Most Unity games ship with static TextMeshPro font atlases covering only ASCII or a limited character set, showing `□` boxes when translated into Vietnamese, Chinese, Japanese, Korean, or Russian. AnyFontUnity loads alongside the game via a small proxy DLL, hooks Unity's font and texture APIs after startup, and swaps fonts to your chosen `.ttf`/`.otf` files or hot-swaps exported PNG buttons and textures into GPU RAM.
 
 ## Screenshots
 
@@ -46,6 +46,7 @@ Most Unity games ship with static TextMeshPro font atlases that only include ASC
 ## What It Supports
 
 - **No permanent game edits.** Everything stays inside a single `AnyFontUnity/` folder and a proxy DLL next to the game executable. Click *Remove Patch* at any time to restore the folder back to original.
+- **Runtime image & UI sprite replacement (`Replace Images`):** Scans `Texture2D`, `Sprite`, `SpriteAtlas`, `NGUI UIAtlas`, and `StreamingAssets` bundles (`UnityFS` / Addressables), includes smart `Text / Buttons` and `Atlases` filters, exports/imports PNGs with full alpha transparency, auto-composites edited sub-sprites back into parent atlases, and swaps textures in GPU RAM on both Mono and IL2CPP (with a Win32 WIC `LoadRawTextureData` fallback).
 - Works on both **IL2CPP** and **Mono** (`mono.dll` legacy and `mono-2.0-bdwgc.dll`) in **x64** and **x86**, tested from Unity 5.5 through Unity 6.3 (`6000.x`).
 - Handles **TextMeshPro**, **Unity 6 TextCore / UI Toolkit**, **NGUI** (`UIFont` / `UILabel`), and **Legacy `UI.Text` / `TextMesh`**, including games that mix multiple text systems on the same screen.
 - Includes scale and line-height sliders, material preset cloning (keeps original outlines/shadows/glow), reverse fallback for controller button icons, and a built-in SDF atlas baker (`402` EN/VI/RU glyphs, up to `2048x2048`).
@@ -53,7 +54,7 @@ Most Unity games ship with static TextMeshPro font atlases that only include ASC
 - Built-in **Static Font Scanner**, **Offline Font Compatibility Checker**, and **Side-by-Side Matcher** let you inspect each font extracted from `.assets` / Addressables bundles, verify GDI compatibility and glyph coverage (`?` indicator), preview Cap-Height and Baseline alignment, and apply one-click `Auto-Match` scale/line-height suggestions before launching the game.
 - **Per-process virtual OS font lookup** lets legacy `UI.Text` and OS font fallbacks read `.ttf`/`.otf` files from `AnyFontUnity/fonts/` without installing fonts into Windows.
 - **8 optional OFL Font Packs** (`Latin/VI/RU`, `RPG & Fantasy`, `Pixel/Retro`, `Sci-Fi`, `Handwritten/Horror`, `ZH-CN`, `JA`, `KO`) downloadable inside the app from Google Fonts.
-- Runs **portable and self-contained** on Windows 10/11 x64 (no `.NET Runtime` setup needed), with 6 UI languages (`EN`, `VI`, `ZH-CN`, `RU`, `JA`, `KO`), Dark/Light/System themes, GitHub Releases update check + 1-click updater, and offline `.txt` bug report export.
+- Runs **portable and self-contained** on Windows 10/11 x64 (no `.NET Runtime` setup needed), with 6 UI languages (`EN`, `VI`, `ZH-CN`, `RU`, `JA`, `KO`), Dark/Light/System themes, automatic GitHub release checks (with Markdown release notes, a 24-hour snooze option, and 1-click updates), and offline `.txt` bug report export.
 
 ## Compatibility
 
@@ -63,6 +64,7 @@ Most Unity games ship with static TextMeshPro font atlases that only include ASC
 | Scripting backends | `Mono`, `MonoBleedingEdge`, `IL2CPP` | IL2CPP metadata `v24` to `v39+` |
 | CPU architectures | `x64`, `x86` | Native C++ cores compiled with `/MT` |
 | Text systems | `TextMeshPro`, `TextCore` / `UI Toolkit`, `UI.Text`, `TextMesh`, `NGUI` | Hybrid combinations supported |
+| Images / textures | `Texture2D`, `Sprite`, `SpriteAtlas`, `NGUI UIAtlas` | Loose `.assets` and `StreamingAssets` bundles (`UnityFS` / Addressables) |
 | Third-party text plugins | Flagged on scan | `2D Toolkit (tk2d)`, `SuperTextMesh`, `FairyGUI`, and `NoesisGUI` use custom pipelines |
 | Kernel anti-cheat | Not supported | `EasyAntiCheat` and `BattlEye` block unsigned proxy DLLs |
 
@@ -70,8 +72,8 @@ Most Unity games ship with static TextMeshPro font atlases that only include ASC
 
 1. Grab the latest archive from [GitHub Releases](https://github.com/xSh4r103/AnyFontUnity/releases) (`AnyFontUnity-v...-win-x64-portable.zip`).
 2. Extract it anywhere and run `AnyFontUnity.exe`.
-3. Drag a game `.exe` or shortcut into **Game Library**, then click **Scan Fonts**.
-4. Go to **Replace Fonts**, assign `.ttf`/`.otf` replacements (or download a font pack), adjust `Scale` if needed, and click **Apply Patch**.
+3. Drag a game `.exe` or shortcut into **Game Library**, then click **Scan Fonts** (or **Replace Images** for PNGs).
+4. In **Replace Fonts**, assign `.ttf`/`.otf` replacements (or in **Replace Images**, export PNGs, edit them externally, and import them back), then click **Apply Patch**.
 5. Run the game. Use **Remove Patch** in Game Library to revert everything.
 
 All settings, scanned font caches, profiles, imported fonts, and logs stay inside `config/`, `cache/`, `profiles/`, `fonts/`, and `logs/` next to `AnyFontUnity.exe`.
@@ -80,9 +82,9 @@ All settings, scanned font caches, profiles, imported fonts, and logs stay insid
 
 The project is split into two native layers and one WPF desktop manager:
 
-1. **Desktop UI & Core (`src/dotnet/AnyFontUnity.UI`, `AnyFontUnity.Core`):** Detects Unity version, architecture, backend, and text engines; parses `.assets` and Addressables via `AssetsTools.NET`; renders font previews and manages patch configs.
+1. **Desktop UI & Core (`src/dotnet/AnyFontUnity.UI`, `AnyFontUnity.Core`):** Detects Unity version, architecture, backend, and text engines; parses `.assets`, `SpriteAtlas`, and bundles via `AssetsTools.NET`; renders previews, composites sub-sprite atlases, and manages patch configs.
 2. **Proxy Bootstrappers (`src/native/proxy_winhttp`, `src/native/proxy_version`):** Thin DLL proxies that forward Windows exports while loading the matching `x64`/`x86` core module from `<GameDir>/AnyFontUnity/`.
-3. **Runtime Font Cores (`src/native/core_il2cpp`, `src/native/core_mono`, `src/native/common`):** MinHook detours for `TMP_FontAsset`, `TMP_Settings`, `TextUtilities`, `UI.Text`, `TextMesh`, and `UIFont`/`UILabel`, backed by runtime font asset creation, virtual OS font hooks, and an internal SDF baker.
+3. **Runtime Cores (`src/native/core_il2cpp`, `src/native/core_mono`, `src/native/common`):** MinHook detours for `TMP_FontAsset`, `TMP_Settings`, `TextUtilities`, `UI.Text`, `TextMesh`, `UIFont`/`UILabel`, and UI texture sweeps, backed by runtime font asset creation, virtual OS font hooks, an internal SDF baker, and `Texture2D` pixel replacement (`ImageConversion.LoadImage` + Win32 WIC fallback).
 
 ## Building from Source
 
@@ -112,7 +114,7 @@ Because AnyFontUnity drops an unsigned `winhttp.dll` or `version.dll` proxy into
 
 ## Bug Reports
 
-Click **Report Bug** in the bottom-left author panel to fill out an issue form, optionally attach technical specs and the tail of `afu.log` for a specific game, save a `.txt` report, and submit it on [GitHub Issues](https://github.com/xSh4r103/AnyFontUnity/issues) or Discord (`sh4r103`).
+Click **Report Bug** in the bottom-left author panel to fill out an issue form, optionally attach technical specs plus `afu.log` and `core.log` tails for a specific game, save a `.txt` report, and submit it on [GitHub Issues](https://github.com/xSh4r103/AnyFontUnity/issues) or Discord (`sh4r103`).
 
 ## Credits
 

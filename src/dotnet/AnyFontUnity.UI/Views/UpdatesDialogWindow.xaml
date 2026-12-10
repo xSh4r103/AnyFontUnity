@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:AnyFontUnity.UI.Localization"
+        xmlns:svc="clr-namespace:AnyFontUnity.UI.Services"
         Title="{Binding [Updates.WindowTitle], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
         Width="700"
         Height="620"
@@ -268,16 +269,9 @@
                                             </Border>
                                         </Grid>
 
-                                        <!-- Release Notes Body -->
-                                        <TextBox Text="{Binding ReleaseNotesText, Mode=OneWay}"
-                                                 IsReadOnly="True"
-                                                 BorderThickness="0"
-                                                 Background="Transparent"
-                                                 Foreground="{DynamicResource TextSecondaryBrush}"
-                                                 FontSize="12.5"
-                                                 TextWrapping="Wrap"
-                                                 Padding="0"
-                                                 Margin="0,0,0,10"/>
+                                        <!-- Release Notes Body (GitHub-styled Markdown) -->
+                                        <StackPanel svc:MarkdownBlockRenderer.Markdown="{Binding ReleaseNotesText}"
+                                                    Margin="0,2,0,10"/>
 
                                         <!-- Card Footer -->
                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
@@ -309,12 +303,19 @@
                             HorizontalAlignment="Left"
                             Command="{Binding OpenAllReleasesPageCommand}"
                             IsEnabled="{Binding IsNotBusy}"/>
-                    <Button Content="{Binding [Updates.CloseButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            MinWidth="100"
-                            HorizontalAlignment="Right"
-                            IsEnabled="{Binding IsNotBusy}"
-                            Click="OnCloseClick"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="{Binding [Updates.SnoozeOneDayButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                Margin="0,0,8,0"
+                                Visibility="{Binding HasUpdate, Converter={StaticResource BoolToVis}}"
+                                IsEnabled="{Binding IsNotBusy}"
+                                Click="OnSnoozeOneDayClick"/>
+                        <Button Content="{Binding [Updates.CloseButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                Style="{StaticResource SecondaryButtonStyle}"
+                                MinWidth="100"
+                                IsEnabled="{Binding IsNotBusy}"
+                                Click="OnCloseClick"/>
+                    </StackPanel>
                 </Grid>
             </Border>
         </Grid>

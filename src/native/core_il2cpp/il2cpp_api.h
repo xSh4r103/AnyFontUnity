@@ -47,6 +47,9 @@ struct Il2CppApi {
     using gchandle_new_t = uint32_t (*)(void* obj, bool pinned);
     using resolve_icall_t = void* (*)(const char* name);
     using array_new_t = void* (*)(void* elementTypeInfo, size_t length);
+    using array_length_t = uint32_t (*)(void* array);
+    using class_get_type_t = const void* (*)(void* klass);
+    using type_get_object_t = void* (*)(const void* type);
 
     HMODULE gameAssembly = nullptr;
     uintptr_t imageBase = 0;
@@ -90,6 +93,9 @@ struct Il2CppApi {
     gchandle_new_t gchandle_new = nullptr;
     resolve_icall_t resolve_icall = nullptr;
     array_new_t array_new = nullptr;
+    array_length_t array_length = nullptr;
+    class_get_type_t class_get_type = nullptr;
+    type_get_object_t type_get_object = nullptr;
 
     bool Resolve(HMODULE hGameAssembly, std::string& outMissingRequired);
 
@@ -111,6 +117,8 @@ struct Il2CppApi {
     bool ReadObjectFieldFloat(void* obj, const char* fieldName, float& outVal) const;
     bool WriteObjectFieldValue(void* obj, const char* fieldName, const void* valuePtr) const;
     void* CreateManagedByteArray(void* domain, const uint8_t* data, size_t length) const;
+    void* GetSystemTypeObject(void* domain, void* klass) const;
+    bool ReadManagedObjectArray(void* domain, void* arrObj, std::vector<void*>& outItems) const;
     void* NewStringUtf8(const std::string& utf8) const;
     void PinObject(void* obj) const;
     std::string FormatException(void* exc) const;

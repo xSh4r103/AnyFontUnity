@@ -116,6 +116,17 @@ public class ContractTests
                         FontFile = "AnyFontUnity/fonts/Phông Chữ Việt.ttf",
                         Scale = 0.92f
                     }
+                ],
+                TextureMappings =
+                [
+                    new TextureMappingEntry
+                    {
+                        TextureName = "BattleUI",
+                        OrigWidth = 2048,
+                        OrigHeight = 1024,
+                        ImageFile = "AnyFontUnity/textures/BattleUI.png",
+                        Enabled = true
+                    }
                 ]
             };
 
@@ -143,6 +154,7 @@ public class ContractTests
 
             Assert.True(proc.ExitCode == 0, $"Native exited with {proc.ExitCode}. stderr: {stderr}");
             Assert.Contains("Phông Chữ Việt.ttf", stdout);
+            Assert.Contains("\"texture_mappings_count\":1", stdout);
             Assert.True(File.Exists(logPath), "Expected native log file to be created.");
             Assert.False(string.IsNullOrWhiteSpace(File.ReadAllText(logPath, Encoding.UTF8)));
 
@@ -163,6 +175,35 @@ public class ContractTests
                 Directory.Delete(Path.GetDirectoryName(tempRoot)!, recursive: true);
             }
         }
+    }
+
+    [Theory]
+    [InlineData("x64")]
+    [InlineData("x86")]
+    public void CrossLanguage_NativePngDecoderAndTextureMapping_Succeed(string arch)
+    {
+        string repoRoot = FindRepoRoot();
+        string exePath = FindNativeTestExe(repoRoot, arch);
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = exePath,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+        psi.ArgumentList.Add("--test-png");
+
+        using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start afu_contract_test.exe");
+        string stdout = proc.StandardOutput.ReadToEnd();
+        string stderr = proc.StandardError.ReadToEnd();
+        proc.WaitForExit(10000);
+
+        Assert.True(proc.ExitCode == 0, $"Native PNG test exited with {proc.ExitCode}. stderr: {stderr}");
+        Assert.Contains("[PNG DECODER TEST PASS]", stdout);
     }
 
     private static string FindRepoRoot()

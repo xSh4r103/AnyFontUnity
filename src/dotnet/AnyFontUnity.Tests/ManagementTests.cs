@@ -493,6 +493,26 @@ public sealed class ManagementTests : IDisposable
         Assert.Equal(Path.GetFullPath(nestedInner), AppUpdateService.FindExtractedPayloadRoot(nestedOuter));
     }
 
+    [Fact]
+    public void AppSettings_UpdateReminderSnooze_RoundTripsAndHonors24hWindow()
+    {
+        string cfgDir = Path.Combine(_tempRoot, "config_snooze");
+        var store = new AppSettingsStore(cfgDir);
+        DateTimeOffset now = new(2026, 12, 10, 8, 0, 0, TimeSpan.Zero);
+
+        AppSettings initial = AppSettingsStore.CreateDefault();
+        Assert.True(initial.ShouldShowAutoUpdateReminder(now));
+
+        initial.UpdateReminderSnoozedUntilUtc = now.AddHours(24);
+        store.Save(initial);
+
+        AppSettings reloaded = store.Load();
+        Assert.NotNull(reloaded.UpdateReminderSnoozedUntilUtc);
+        Assert.False(reloaded.ShouldShowAutoUpdateReminder(now.AddHours(12)));
+        Assert.True(reloaded.ShouldShowAutoUpdateReminder(now.AddHours(24)));
+        Assert.True(reloaded.ShouldShowAutoUpdateReminder(now.AddHours(25)));
+    }
+
     private string CreateFakeUnityGameDirectory(string name, out string exePath)
     {
         string gameDir = Path.Combine(_tempRoot, name);

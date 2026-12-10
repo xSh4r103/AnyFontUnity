@@ -16,6 +16,7 @@ struct ResolvedUnityMembers {
     void* mObjectGetName = nullptr;
     void* mObjectSetName = nullptr;
     void* mObjectSetHideFlags = nullptr;
+    void* mObjectGetInstanceId = nullptr;
 
     void* klassFontEngine = nullptr;
     void* mFontEngineInitialize = nullptr;
@@ -112,6 +113,38 @@ struct ResolvedUnityMembers {
     void* klassTexture = nullptr;
     void* mTextureGetWidth = nullptr;
     void* mTextureGetHeight = nullptr;
+    void* mTextureGetFilterMode = nullptr;
+    void* mTextureSetFilterMode = nullptr;
+    void* mTextureGetWrapMode = nullptr;
+    void* mTextureSetWrapMode = nullptr;
+
+    void* klassTexture2D = nullptr;
+    void* mTex2DLoadImage2 = nullptr;
+    void* mTex2DLoadImage1 = nullptr;
+    void* mTex2DReinitialize4 = nullptr;
+    void* mTex2DLoadRawTextureData1 = nullptr;
+    void* mTex2DApply2 = nullptr;
+    void* mTex2DApply0 = nullptr;
+
+    void* klassImageConversion = nullptr;
+    void* mImageConvLoadImage3 = nullptr;
+    void* mImageConvLoadImage2 = nullptr;
+
+    void* klassResources = nullptr;
+    void* mResourcesFindObjectsOfTypeAll = nullptr;
+
+    void* klassCanvas = nullptr;
+    void* mCanvasSendWillRenderCanvases = nullptr;
+    void* klassUiImage = nullptr;
+    void* mUiImageOnEnable = nullptr;
+    void* klassUiRawImage = nullptr;
+    void* mUiRawImageOnEnable = nullptr;
+    void* klassUiSprite = nullptr;
+    void* mUiSpriteOnInit = nullptr;
+    void* klassUiTexture = nullptr;
+    void* mUiTextureOnInit = nullptr;
+    void* klassUiPanel = nullptr;
+    void* mUiPanelLateUpdate = nullptr;
 
     struct NguiFontClassMembers {
         void* klass = nullptr;

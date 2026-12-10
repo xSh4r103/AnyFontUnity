@@ -73,6 +73,12 @@ public sealed class GameFontProfileStore
                 rule.FontPath = ResolveFontPath(rule.FontPath);
             }
 
+            profile.TextureMappings ??= [];
+            foreach (TextureMatchRule texRule in profile.TextureMappings)
+            {
+                texRule.ReplacementImagePath = ResolveFontPath(texRule.ReplacementImagePath);
+            }
+
             return profile;
         }
         catch
@@ -116,6 +122,32 @@ public sealed class GameFontProfileStore
                     ReverseFallback = m.ReverseFallback,
                     CloneMaterialProperties = m.CloneMaterialProperties,
                     Enabled = m.Enabled
+                })
+                .ToList(),
+            TextureMappings = (profile.TextureMappings ?? [])
+                .Where(t => !string.IsNullOrWhiteSpace(t.ReplacementImagePath) || !t.Enabled)
+                .Select(t => new TextureMatchRule
+                {
+                    EntryId = t.EntryId,
+                    Kind = t.Kind,
+                    Name = t.Name,
+                    ParentTextureName = t.ParentTextureName,
+                    TextureSourceAssetFile = t.TextureSourceAssetFile,
+                    TexturePathId = t.TexturePathId,
+                    TextureWidth = t.TextureWidth,
+                    TextureHeight = t.TextureHeight,
+                    Width = t.Width,
+                    Height = t.Height,
+                    CropX = t.CropX,
+                    CropY = t.CropY,
+                    CropWidth = t.CropWidth,
+                    CropHeight = t.CropHeight,
+                    PadLeft = t.PadLeft,
+                    PadRight = t.PadRight,
+                    PadTop = t.PadTop,
+                    PadBottom = t.PadBottom,
+                    ReplacementImagePath = ToStorableFontPath(t.ReplacementImagePath),
+                    Enabled = t.Enabled
                 })
                 .ToList()
         };

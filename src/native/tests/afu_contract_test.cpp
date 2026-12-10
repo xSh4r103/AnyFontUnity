@@ -8,6 +8,7 @@
 #include "afu_common.h"
 #include "afu_contracts.h"
 #include "afu_logger.h"
+#include "afu_png_decoder.h"
 #include "afu_sdf_baker.h"
 #include "afu_utf8.h"
 #include "afu_virtual_os_fonts.h"
@@ -216,6 +217,69 @@ int RunPureCppSdfBakerTest() {
     return 0;
 }
 
+int RunPngDecoderAndTextureMappingTest() {
+    // Verified 1x2 RGBA PNG:
+    // Top row (y=0 in PNG):    RGBA(255, 10, 20, 255)
+    // Bottom row (y=1 in PNG): RGBA(30, 40, 255, 255)
+    static constexpr uint8_t kPng1x2Rgba[] = {
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x08, 0x06, 0x00, 0x00, 0x00, 0x99, 0x81, 0xB6,
+        0x27, 0x00, 0x00, 0x00, 0x01, 0x73, 0x52, 0x47, 0x42, 0x00, 0xAE, 0xCE, 0x1C, 0xE9, 0x00, 0x00,
+        0x00, 0x04, 0x67, 0x41, 0x4D, 0x41, 0x00, 0x00, 0xB1, 0x8F, 0x0B, 0xFC, 0x61, 0x05, 0x00, 0x00,
+        0x00, 0x09, 0x70, 0x48, 0x59, 0x73, 0x00, 0x00, 0x0E, 0xC3, 0x00, 0x00, 0x0E, 0xC3, 0x01, 0xC7,
+        0x6F, 0xA8, 0x64, 0x00, 0x00, 0x00, 0x12, 0x49, 0x44, 0x41, 0x54, 0x18, 0x57, 0x63, 0xF8, 0xCF,
+        0x25, 0xF2, 0x9F, 0x41, 0x4E, 0xE3, 0xFF, 0x7F, 0x00, 0x13, 0xC4, 0x04, 0x61, 0x59, 0xB5, 0x65,
+        0x9E, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82
+    };
+
+    std::vector<uint8_t> rgba;
+    int w = 0;
+    int h = 0;
+    std::string err;
+    if (!afu::DecodePngToUnityBottomUpRgba32(kPng1x2Rgba, sizeof(kPng1x2Rgba), rgba, w, h, err)) {
+        std::fprintf(stderr, "DecodePngToUnityBottomUpRgba32 failed: %s\n", err.c_str());
+        return 40;
+    }
+
+    if (w != 1 || h != 2 || rgba.size() != 8) {
+        std::fprintf(stderr, "Unexpected decoded PNG geometry: %dx%d size=%zu\n", w, h, rgba.size());
+        return 41;
+    }
+
+    // Unity bottom-up: row 0 = bottom (30, 40, 255, 255), row 1 = top (255, 10, 20, 255)
+    if (rgba[0] != 30 || rgba[1] != 40 || rgba[2] != 255 || rgba[3] != 255 ||
+        rgba[4] != 255 || rgba[5] != 10 || rgba[6] != 20 || rgba[7] != 255) {
+        std::fprintf(stderr, "Unexpected decoded bottom-up RGBA pixels: [%u,%u,%u,%u | %u,%u,%u,%u]\n",
+            rgba[0], rgba[1], rgba[2], rgba[3], rgba[4], rgba[5], rgba[6], rgba[7]);
+        return 42;
+    }
+
+    afu::RuntimeConfig cfg;
+    cfg.texture_mappings.push_back(afu::TextureMappingEntry{"3", 2048, 1432, "AnyFontUnity/textures/tex_a.png", true});
+    cfg.texture_mappings.push_back(afu::TextureMappingEntry{"3", 2048, 1433, "AnyFontUnity/textures/tex_b.png", true});
+    cfg.texture_mappings.push_back(afu::TextureMappingEntry{"WildcardBtn", 0, 0, "AnyFontUnity/textures/wild.png", true});
+    cfg.texture_mappings.push_back(afu::TextureMappingEntry{"DisabledTex", 100, 100, "AnyFontUnity/textures/dis.png", false});
+
+    const auto* m1 = afu::FindTextureMapping(cfg, "3", 2048, 1432);
+    const auto* m2 = afu::FindTextureMapping(cfg, "3", 2048, 1433);
+    const auto* m3 = afu::FindTextureMapping(cfg, "3", 1024, 1024);
+    const auto* m4 = afu::FindTextureMapping(cfg, "wildcardbtn", 512, 128);
+    const auto* m5 = afu::FindTextureMapping(cfg, "DisabledTex", 100, 100);
+
+    if (!m1 || m1->image_file != "AnyFontUnity/textures/tex_a.png" ||
+        !m2 || m2->image_file != "AnyFontUnity/textures/tex_b.png" ||
+        m3 != nullptr ||
+        !m4 || m4->image_file != "AnyFontUnity/textures/wild.png" ||
+        m5 != nullptr) {
+        std::fprintf(stderr, "FindTextureMapping disambiguation assertion failed\n");
+        return 43;
+    }
+
+    std::printf("[PNG DECODER TEST PASS] arch=%s w=%d h=%d bytes=%zu mappingDisambig=OK\n",
+        afu::GetArchName(), w, h, rgba.size());
+    return 0;
+}
+
 } // namespace
 
 int wmain(int argc, wchar_t* argv[]) {
@@ -227,9 +291,12 @@ int wmain(int argc, wchar_t* argv[]) {
     if (argc == 2 && std::wcscmp(argv[1], L"--test-sdf") == 0) {
         return RunPureCppSdfBakerTest();
     }
+    if (argc == 2 && std::wcscmp(argv[1], L"--test-png") == 0) {
+        return RunPngDecoderAndTextureMappingTest();
+    }
 
     if (argc < 5) {
-        std::fprintf(stderr, "Usage: afu_contract_test [--test-vfs | --test-sdf | <config_path> <inspect_out_path> <log_path> <query_font_name_utf8>]\n");
+        std::fprintf(stderr, "Usage: afu_contract_test [--test-vfs | --test-sdf | --test-png | <config_path> <inspect_out_path> <log_path> <query_font_name_utf8>]\n");
         return 1;
     }
 
@@ -285,6 +352,7 @@ int wmain(int argc, wchar_t* argv[]) {
         {"normalized", afu::NormalizeFontName(queryFontName)},
         {"resolved_font_file", activeFontFile},
         {"resolved_scale", activeScale},
+        {"texture_mappings_count", cfg.texture_mappings.size()},
         {"arch", afu::GetArchName()}
     };
     std::printf("%s\n", summary.dump().c_str());

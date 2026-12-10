@@ -52,6 +52,14 @@ struct FontMappingEntry {
     bool enabled = true;
 };
 
+struct TextureMappingEntry {
+    std::string texture_name;
+    int orig_width = 0;
+    int orig_height = 0;
+    std::string image_file;
+    bool enabled = true;
+};
+
 struct RuntimeConfig {
     int schema_version = kContractSchemaVersion;
     std::string mode = "patch";
@@ -60,6 +68,7 @@ struct RuntimeConfig {
     GlobalOptionsConfig global_options;
     DefaultFontConfig default_font;
     std::vector<FontMappingEntry> font_mappings;
+    std::vector<TextureMappingEntry> texture_mappings;
 };
 
 struct DetectedRuntimeFont {
@@ -87,6 +96,7 @@ std::string NormalizeFontName(const std::string& rawName);
 
 bool LoadRuntimeConfigFromFile(const std::wstring& filePath, RuntimeConfig& outConfig, std::string& outError);
 const FontMappingEntry* FindFontMapping(const RuntimeConfig& config, const std::string& runtimeFontName);
+const TextureMappingEntry* FindTextureMapping(const RuntimeConfig& config, const std::string& textureName, int width, int height);
 bool WriteInspectReportAtomic(const std::wstring& filePath, const InspectReport& report, std::string& outError);
 
 } // namespace afu

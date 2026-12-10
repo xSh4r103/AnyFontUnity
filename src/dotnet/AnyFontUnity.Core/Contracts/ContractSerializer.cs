@@ -130,6 +130,33 @@ public static class ContractSerializer
             }
         }
 
+        if (config.TextureMappings is not null)
+        {
+            for (int i = 0; i < config.TextureMappings.Count; i++)
+            {
+                TextureMappingEntry tex = config.TextureMappings[i];
+                if (!tex.Enabled)
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(tex.TextureName))
+                {
+                    errors.Add($"texture_mappings[{i}].texture_name is required.");
+                }
+
+                if (string.IsNullOrWhiteSpace(tex.ImageFile))
+                {
+                    errors.Add($"texture_mappings[{i}].image_file is required when mapping is enabled.");
+                }
+
+                if (tex.OrigWidth < 0 || tex.OrigHeight < 0)
+                {
+                    errors.Add($"texture_mappings[{i}] dimensions must be non-negative.");
+                }
+            }
+        }
+
         return errors;
     }
 }

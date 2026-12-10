@@ -49,6 +49,45 @@ public sealed class DialogService
         return dialog.ShowDialog(Application.Current?.MainWindow) == true ? dialog.FileNames : [];
     }
 
+    public string? BrowsePngFile()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = LocalizationService.Instance.Get("Dialog.BrowsePngTitle"),
+            Filter = LocalizationService.Instance.Get("Dialog.BrowsePngFilter"),
+            Multiselect = false,
+            CheckFileExists = true
+        };
+
+        return dialog.ShowDialog(Application.Current?.MainWindow) == true ? dialog.FileName : null;
+    }
+
+    public string? SavePngFile(string defaultFileName)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = LocalizationService.Instance.Get("Dialog.SavePngTitle"),
+            Filter = LocalizationService.Instance.Get("Dialog.SavePngFilter"),
+            DefaultExt = ".png",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = defaultFileName
+        };
+
+        return dialog.ShowDialog(Application.Current?.MainWindow) == true ? dialog.FileName : null;
+    }
+
+    public string? BrowseExportFolder()
+    {
+        var dialog = new OpenFolderDialog
+        {
+            Title = LocalizationService.Instance.Get("Dialog.BrowseExportFolderTitle"),
+            Multiselect = false
+        };
+
+        return dialog.ShowDialog(Application.Current?.MainWindow) == true ? dialog.FolderName : null;
+    }
+
     public string? SaveBugReportFile(string defaultFileName)
     {
         var dialog = new SaveFileDialog
@@ -81,7 +120,7 @@ public sealed class DialogService
         return win.ShowDialog() == true ? win.ResultDraft : null;
     }
 
-    public bool ShowUpdatesDialog(
+    public (bool RestartRequested, bool SnoozeOneDayRequested) ShowUpdatesDialog(
         UpdateCheckResult? initialResult,
         bool checkImmediately,
         ToastService toastService,
@@ -101,7 +140,7 @@ public sealed class DialogService
         }
 
         win.ShowDialog();
-        return win.RestartRequestedForUpdate;
+        return (win.RestartRequestedForUpdate, win.SnoozeOneDayRequested);
     }
 
     public bool ShowConfirm(

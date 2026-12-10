@@ -49,7 +49,6 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly Action _saveSettingsCallback;
     private readonly Action _factoryResetCallback;
     private readonly Action? _checkUpdatesCallback;
-    private readonly Action? _viewUpdatesHistoryCallback;
     private readonly ToastService _toastService;
     private readonly LocalizationService _loc = LocalizationService.Instance;
 
@@ -67,8 +66,7 @@ public sealed class SettingsViewModel : ObservableObject
         Action saveSettingsCallback,
         Action factoryResetCallback,
         ToastService toastService,
-        Action? checkUpdatesCallback = null,
-        Action? viewUpdatesHistoryCallback = null)
+        Action? checkUpdatesCallback = null)
     {
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _applyThemeCallback = applyThemeCallback ?? throw new ArgumentNullException(nameof(applyThemeCallback));
@@ -77,7 +75,6 @@ public sealed class SettingsViewModel : ObservableObject
         _factoryResetCallback = factoryResetCallback ?? throw new ArgumentNullException(nameof(factoryResetCallback));
         _toastService = toastService ?? throw new ArgumentNullException(nameof(toastService));
         _checkUpdatesCallback = checkUpdatesCallback;
-        _viewUpdatesHistoryCallback = viewUpdatesHistoryCallback;
 
         _selectedThemeMode = _settings.ThemeMode;
         _selectedLanguageCode = _loc.CurrentLanguageCode;
@@ -88,7 +85,6 @@ public sealed class SettingsViewModel : ObservableObject
         RefreshDiagnosticsCommand = new RelayCommand(RefreshDiagnostics);
         FactoryResetCommand = new RelayCommand(_factoryResetCallback);
         CheckUpdatesCommand = new RelayCommand(() => _checkUpdatesCallback?.Invoke());
-        ViewUpdatesHistoryCommand = new RelayCommand(() => _viewUpdatesHistoryCallback?.Invoke());
 
         ThemeOptions.Add(new ChoiceOption<AppThemeMode>(AppThemeMode.System, _loc.Get("Settings.ThemeSystem")));
         ThemeOptions.Add(new ChoiceOption<AppThemeMode>(AppThemeMode.Dark, _loc.Get("Settings.ThemeDark")));
@@ -112,7 +108,6 @@ public sealed class SettingsViewModel : ObservableObject
     public ICommand RefreshDiagnosticsCommand { get; }
     public ICommand FactoryResetCommand { get; }
     public ICommand CheckUpdatesCommand { get; }
-    public ICommand ViewUpdatesHistoryCommand { get; }
 
     public bool HasAvailableUpdate => _latestUpdateResult is { HasUpdate: true };
 

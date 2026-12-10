@@ -17,12 +17,14 @@ public sealed class GameLibraryViewModel : ObservableObject
     private readonly AppSettings _settings;
     private readonly GameFontProfileStore _profileStore;
     private readonly FontCacheStore _cacheStore;
+    private readonly TextureCacheStore _textureCacheStore;
     private readonly DialogService _dialogService;
     private readonly ToastService _toastService;
     private readonly LocalizationService _loc = LocalizationService.Instance;
     private readonly Action<GameItemViewModel?> _onSelectedGameChanged;
     private readonly Action<GameItemViewModel>? _onScanGameRequested;
     private readonly Action<GameItemViewModel>? _onOpenMatcherRequested;
+    private readonly Action<GameItemViewModel>? _onOpenTexturesRequested;
     private readonly Action? _onLibraryCollectionChanged;
     private readonly Action<string>? _onGameToolDataCleared;
 
@@ -43,18 +45,21 @@ public sealed class GameLibraryViewModel : ObservableObject
         Action<GameItemViewModel>? onScanGameRequested = null,
         Action<GameItemViewModel>? onOpenMatcherRequested = null,
         Action? onLibraryCollectionChanged = null,
-        Action<string>? onGameToolDataCleared = null)
+        Action<string>? onGameToolDataCleared = null,
+        Action<GameItemViewModel>? onOpenTexturesRequested = null)
     {
         _libraryStore = libraryStore ?? throw new ArgumentNullException(nameof(libraryStore));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _profileStore = profileStore ?? throw new ArgumentNullException(nameof(profileStore));
         _cacheStore = cacheStore ?? throw new ArgumentNullException(nameof(cacheStore));
+        _textureCacheStore = new TextureCacheStore(_cacheStore.CacheRootDirectory);
         ArgumentNullException.ThrowIfNull(coreBinariesRoot);
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
         _toastService = toastService ?? throw new ArgumentNullException(nameof(toastService));
         _onSelectedGameChanged = onSelectedGameChanged ?? throw new ArgumentNullException(nameof(onSelectedGameChanged));
         _onScanGameRequested = onScanGameRequested;
         _onOpenMatcherRequested = onOpenMatcherRequested;
+        _onOpenTexturesRequested = onOpenTexturesRequested;
         _onLibraryCollectionChanged = onLibraryCollectionChanged;
         _onGameToolDataCleared = onGameToolDataCleared;
 
@@ -81,6 +86,7 @@ public sealed class GameLibraryViewModel : ObservableObject
         });
 
         QuickPatchCommand = new RelayCommand<GameItemViewModel>(QuickPatchGame);
+        OpenTexturesCommand = new RelayCommand<GameItemViewModel>(OpenTexturesForGame);
         LaunchGameCommand = new RelayCommand<GameItemViewModel>(LaunchGame);
         OpenFolderCommand = new RelayCommand<GameItemViewModel>(OpenGameFolder);
         RefreshGameCommand = new RelayCommand<GameItemViewModel>(RefreshSingleGame);
@@ -100,6 +106,7 @@ public sealed class GameLibraryViewModel : ObservableObject
     public ICommand SelectGameCommand { get; }
     public ICommand ScanGameCommand { get; }
     public ICommand QuickPatchCommand { get; }
+    public ICommand OpenTexturesCommand { get; }
     public ICommand LaunchGameCommand { get; }
     public ICommand OpenFolderCommand { get; }
     public ICommand RefreshGameCommand { get; }
@@ -367,6 +374,17 @@ public sealed class GameLibraryViewModel : ObservableObject
         _onOpenMatcherRequested?.Invoke(item);
     }
 
+    private void OpenTexturesForGame(GameItemViewModel? item)
+    {
+        if (item is null || !item.CanScanFonts)
+        {
+            return;
+        }
+
+        SelectedGame = item;
+        _onOpenTexturesRequested?.Invoke(item);
+    }
+
     private void LaunchGame(GameItemViewModel? item)
     {
         if (item is null)
@@ -394,7 +412,7 @@ public sealed class GameLibraryViewModel : ObservableObject
 
         PatchRemovalPreview preview = PatchRemovalService.PreviewRemoval(item.GameInfo);
         bool hasProfile = File.Exists(_profileStore.GetProfilePath(item.GameId));
-        bool hasCache = _cacheStore.GetStats(item.GameId).Exists;
+        bool hasCache = _cacheStore.GetStats(item.GameId).Exists || _textureCacheStore.TryLoadManifest(item.GameId) is not null;
 
         if (!preview.HasAnyTargets && !hasProfile && !hasCache)
         {

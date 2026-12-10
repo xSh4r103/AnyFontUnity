@@ -39,6 +39,7 @@ void ResolveUnityMembers(const Il2CppApi& api, void* domain, ResolvedUnityMember
         out.mObjectGetName = api.FindMethod(out.klassObject, "get_name", 0);
         out.mObjectSetName = api.FindMethod(out.klassObject, "set_name", 1);
         out.mObjectSetHideFlags = api.FindMethod(out.klassObject, "set_hideFlags", 1);
+        out.mObjectGetInstanceId = api.FindMethod(out.klassObject, "GetInstanceID", 0);
     }
 
     out.klassFontEngine = api.FindClass(domain, {"UnityEngine.TextCore.LowLevel", "UnityEngine.TextCore"}, "FontEngine");
@@ -187,6 +188,67 @@ void ResolveUnityMembers(const Il2CppApi& api, void* domain, ResolvedUnityMember
     if (out.klassTexture) {
         out.mTextureGetWidth = api.FindMethod(out.klassTexture, "get_width", 0);
         out.mTextureGetHeight = api.FindMethod(out.klassTexture, "get_height", 0);
+        out.mTextureGetFilterMode = api.FindMethod(out.klassTexture, "get_filterMode", 0);
+        out.mTextureSetFilterMode = api.FindMethod(out.klassTexture, "set_filterMode", 1);
+        out.mTextureGetWrapMode = api.FindMethod(out.klassTexture, "get_wrapMode", 0);
+        out.mTextureSetWrapMode = api.FindMethod(out.klassTexture, "set_wrapMode", 1);
+    }
+
+    out.klassTexture2D = api.FindClass(domain, {"UnityEngine"}, "Texture2D");
+    if (out.klassTexture2D) {
+        out.mTex2DLoadImage2 = api.FindMethod(out.klassTexture2D, "LoadImage", 2);
+        out.mTex2DLoadImage1 = api.FindMethod(out.klassTexture2D, "LoadImage", 1);
+        out.mTex2DReinitialize4 = api.FindMethodBySignature(out.klassTexture2D, "Reinitialize", 4, "Int32");
+        if (!out.mTex2DReinitialize4) {
+            out.mTex2DReinitialize4 = api.FindMethodBySignature(out.klassTexture2D, "Resize", 4, "Int32");
+        }
+        out.mTex2DLoadRawTextureData1 = api.FindMethodBySignature(out.klassTexture2D, "LoadRawTextureData", 1, "Byte[]");
+        out.mTex2DApply2 = api.FindMethod(out.klassTexture2D, "Apply", 2);
+        out.mTex2DApply0 = api.FindMethod(out.klassTexture2D, "Apply", 0);
+    }
+
+    out.klassImageConversion = api.FindClass(domain, {"UnityEngine"}, "ImageConversion");
+    if (out.klassImageConversion) {
+        out.mImageConvLoadImage3 = api.FindMethod(out.klassImageConversion, "LoadImage", 3);
+        out.mImageConvLoadImage2 = api.FindMethod(out.klassImageConversion, "LoadImage", 2);
+    }
+
+    out.klassResources = api.FindClass(domain, {"UnityEngine"}, "Resources");
+    if (out.klassResources) {
+        out.mResourcesFindObjectsOfTypeAll = api.FindMethodBySignature(out.klassResources, "FindObjectsOfTypeAll", 1, "Type");
+        if (!out.mResourcesFindObjectsOfTypeAll) {
+            out.mResourcesFindObjectsOfTypeAll = api.FindMethod(out.klassResources, "FindObjectsOfTypeAll", 1);
+        }
+    }
+
+    out.klassCanvas = api.FindClass(domain, {"UnityEngine"}, "Canvas");
+    if (out.klassCanvas) {
+        out.mCanvasSendWillRenderCanvases = api.FindMethod(out.klassCanvas, "SendWillRenderCanvases", 0);
+    }
+
+    out.klassUiImage = api.FindClass(domain, {"UnityEngine.UI"}, "Image");
+    if (out.klassUiImage) {
+        out.mUiImageOnEnable = api.FindMethod(out.klassUiImage, "OnEnable", 0);
+    }
+
+    out.klassUiRawImage = api.FindClass(domain, {"UnityEngine.UI"}, "RawImage");
+    if (out.klassUiRawImage) {
+        out.mUiRawImageOnEnable = api.FindMethod(out.klassUiRawImage, "OnEnable", 0);
+    }
+
+    out.klassUiSprite = api.FindClass(domain, {"", "NGUI"}, "UISprite");
+    if (out.klassUiSprite) {
+        out.mUiSpriteOnInit = api.FindMethod(out.klassUiSprite, "OnInit", 0);
+    }
+
+    out.klassUiTexture = api.FindClass(domain, {"", "NGUI"}, "UITexture");
+    if (out.klassUiTexture) {
+        out.mUiTextureOnInit = api.FindMethod(out.klassUiTexture, "OnInit", 0);
+    }
+
+    out.klassUiPanel = api.FindClass(domain, {"", "NGUI"}, "UIPanel");
+    if (out.klassUiPanel) {
+        out.mUiPanelLateUpdate = api.FindMethod(out.klassUiPanel, "LateUpdate", 0);
     }
 
     auto resolveNguiFontClass = [&](const char* className, ResolvedUnityMembers::NguiFontClassMembers& dst) {
@@ -237,7 +299,12 @@ void ResolveUnityMembers(const Il2CppApi& api, void* domain, ResolvedUnityMember
         " TextMesh=" + PtrToHex(out.klassTextMesh) +
         " Font=" + PtrToHex(out.klassFont) +
         " UIFont=" + PtrToHex(out.nguiFont.klass) +
-        " UILabel=" + PtrToHex(out.klassUiLabel));
+        " UILabel=" + PtrToHex(out.klassUiLabel) +
+        " Texture2D=" + PtrToHex(out.klassTexture2D) +
+        " ImageConversion=" + PtrToHex(out.klassImageConversion) +
+        " Resources=" + PtrToHex(out.klassResources) +
+        " Canvas=" + PtrToHex(out.klassCanvas) +
+        " UISprite=" + PtrToHex(out.klassUiSprite));
 }
 
 void Il2CppRuntimeInspector::Initialize(

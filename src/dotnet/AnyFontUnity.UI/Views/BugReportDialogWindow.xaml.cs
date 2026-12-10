@@ -31,6 +31,7 @@ public partial class BugReportDialogWindow : Window, INotifyPropertyChanged
         [
             loc.Get("BugReport.Category.FontDisplay"),
             loc.Get("BugReport.Category.FontScan"),
+            loc.Get("BugReport.Category.ImageReplace"),
             loc.Get("BugReport.Category.GameCrash"),
             loc.Get("BugReport.Category.ToolUi"),
             loc.Get("BugReport.Category.Other")

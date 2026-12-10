@@ -69,7 +69,7 @@ public static class AtlasTextComposer
         float AdvanceWidth);
 
     /// <summary>
-    /// Decodes a standard 8-bit PNG (ColorType 0/2/4/6, non-interlaced) into tightly packed RGBA32 bytes.
+    /// Decodes a standard 8-bit PNG (ColorType 0/2/3/4/6, non-interlaced) into tightly packed RGBA32 bytes.
     /// </summary>
     public static bool TryDecodeRgbaPng(byte[] pngBytes, out int width, out int height, out byte[] rgbaPixels)
     {
@@ -87,6 +87,8 @@ public static class AtlasTextComposer
         byte bitDepth = 0;
         byte colorType = 0;
         byte interlace = 0;
+        byte[]? paletteRgb = null;
+        byte[]? transparencyChunk = null;
         using var idatBuffer = new MemoryStream();
 
         while (offset + 12 <= pngBytes.Length)
@@ -125,6 +127,14 @@ public static class AtlasTextComposer
 
                 hasIhdr = true;
             }
+            else if (chunkType.SequenceEqual("PLTE"u8))
+            {
+                paletteRgb = chunkData.ToArray();
+            }
+            else if (chunkType.SequenceEqual("tRNS"u8))
+            {
+                transparencyChunk = chunkData.ToArray();
+            }
             else if (chunkType.SequenceEqual("IDAT"u8))
             {
                 idatBuffer.Write(chunkData);
@@ -142,10 +152,16 @@ public static class AtlasTextComposer
             return false;
         }
 
+        if (colorType == 3 && (paletteRgb is null || paletteRgb.Length < 3 || paletteRgb.Length % 3 != 0))
+        {
+            return false;
+        }
+
         int bytesPerPixel = colorType switch
         {
             0 => 1, // Grayscale
             2 => 3, // RGB
+            3 => 1, // Indexed Palette
             4 => 2, // Grayscale + Alpha
             6 => 4, // RGBA
             _ => 0
@@ -248,6 +264,22 @@ public static class AtlasTextComposer
                     rgbaPixels[dst + 1] = unfiltered[src + 1];
                     rgbaPixels[dst + 2] = unfiltered[src + 2];
                     rgbaPixels[dst + 3] = 255;
+                    break;
+                }
+                case 3: // Indexed Palette (PLTE + optional tRNS) -> RGBA
+                {
+                    int palIndex = unfiltered[i];
+                    int palOffset = palIndex * 3;
+                    if (palOffset + 2 < paletteRgb!.Length)
+                    {
+                        rgbaPixels[dst] = paletteRgb[palOffset];
+                        rgbaPixels[dst + 1] = paletteRgb[palOffset + 1];
+                        rgbaPixels[dst + 2] = paletteRgb[palOffset + 2];
+                    }
+
+                    rgbaPixels[dst + 3] = transparencyChunk is not null && palIndex < transparencyChunk.Length
+                        ? transparencyChunk[palIndex]
+                        : (byte)255;
                     break;
                 }
                 case 4: // GrayAlpha -> RGBA

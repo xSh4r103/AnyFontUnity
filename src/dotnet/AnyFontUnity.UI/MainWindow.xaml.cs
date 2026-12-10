@@ -22,6 +22,7 @@ public partial class MainWindow : Window
         }
 
         _viewModel.WindowBoundsResetRequested += OnWindowBoundsResetRequested;
+        ContentRendered += (_, _) => _viewModel.NotifyMainWindowShown();
         StateChanged += (_, _) => UpdateMaximizeGlyph();
         Closing += OnWindowClosing;
         UpdateMaximizeGlyph();
@@ -98,6 +99,7 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
+        _viewModel.NotifyMainWindowClosing();
         double width = WindowState == WindowState.Normal ? Width : RestoreBounds.Width;
         double height = WindowState == WindowState.Normal ? Height : RestoreBounds.Height;
         _viewModel.PersistWindowBounds(width, height, WindowState == WindowState.Maximized);

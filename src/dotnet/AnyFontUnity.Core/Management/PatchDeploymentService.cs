@@ -19,6 +19,15 @@ public sealed record PlannedFontCopy(
     string TargetFileName,
     string ConfigRelativePath);
 
+public sealed record PlannedTextureDeploy(
+    string TargetTextureName,
+    int OrigWidth,
+    int OrigHeight,
+    string TargetFileName,
+    string ConfigRelativePath,
+    string? WholeTextureSourcePath,
+    IReadOnlyList<TextureMatchRule> SubSpriteRules);
+
 public sealed record PatchDeploymentPreview(
     bool CanDeploy,
     string? BlockingReason,
@@ -32,7 +41,10 @@ public sealed record PatchDeploymentPreview(
     IReadOnlyList<PlannedFontCopy> PlannedFontCopies,
     IReadOnlyList<string> MissingSourceFonts,
     IReadOnlyList<string> StaleProxyDllsToRemove,
-    IReadOnlyList<string> PreservedThirdPartyDlls);
+    IReadOnlyList<string> PreservedThirdPartyDlls,
+    int ActiveTextureMappingsCount = 0,
+    IReadOnlyList<PlannedTextureDeploy>? PlannedTextureDeploys = null,
+    IReadOnlyList<string>? MissingSourceTextures = null);
 
 public sealed record PatchDeploymentResult(
     bool Success,
@@ -43,7 +55,8 @@ public sealed record PatchDeploymentResult(
     string? DeployedConfigPath,
     int CopiedFontCount,
     IReadOnlyList<string> PreservedThirdPartyDlls,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    int CopiedTextureCount = 0);
 
 /// <summary>
 /// Atomically deploys the non-destructive AnyFontUnity runtime patch (<c>winhttp.dll</c>/<c>version.dll</c>,
@@ -172,12 +185,15 @@ public static class PatchDeploymentService
         List<FontMatchRule> activeMappings = (profile.Mappings ?? [])
             .Where(m => m.Enabled && !string.IsNullOrWhiteSpace(m.FontPath))
             .ToList();
+        List<TextureMatchRule> activeTextureRules = (profile.TextureMappings ?? [])
+            .Where(t => t.Enabled && !string.IsNullOrWhiteSpace(t.ReplacementImagePath))
+            .ToList();
 
-        if (!hasDefaultFont && activeMappings.Count == 0)
+        if (!hasDefaultFont && activeMappings.Count == 0 && activeTextureRules.Count == 0)
         {
             return new PatchDeploymentPreview(
                 CanDeploy: false,
-                BlockingReason: "No replacement font assigned to Default Font or any game font mapping.",
+                BlockingReason: "No replacement font or image assigned.",
                 SelectedProxyDllName: selectedProxy,
                 SelectedCoreDllName: coreDllName,
                 ArchitectureFolder: archFolder,
@@ -188,7 +204,10 @@ public static class PatchDeploymentService
                 PlannedFontCopies: [],
                 MissingSourceFonts: [],
                 StaleProxyDllsToRemove: staleProxies,
-                PreservedThirdPartyDlls: preservedThirdParty);
+                PreservedThirdPartyDlls: preservedThirdParty,
+                ActiveTextureMappingsCount: 0,
+                PlannedTextureDeploys: [],
+                MissingSourceTextures: []);
         }
 
         var plannedCopies = new List<PlannedFontCopy>();
@@ -260,10 +279,93 @@ public static class PatchDeploymentService
             RegisterSourceFont(rule.FontPath);
         }
 
-        bool canDeploy = missingSources.Count == 0 && plannedCopies.Count > 0;
+        var plannedTextures = new List<PlannedTextureDeploy>();
+        var missingTextures = new List<string>();
+        var usedTexFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (IGrouping<(string ParentName, int OrigW, int OrigH), TextureMatchRule> group in
+                 activeTextureRules.GroupBy(t => (
+                     ParentName: string.IsNullOrWhiteSpace(t.ParentTextureName) ? t.Name : t.ParentTextureName,
+                     OrigW: t.TextureWidth > 0 ? t.TextureWidth : t.Width,
+                     OrigH: t.TextureHeight > 0 ? t.TextureHeight : t.Height)))
+        {
+            string? wholeSourcePath = null;
+            var subSprites = new List<TextureMatchRule>();
+            bool groupMissingSource = false;
+
+            foreach (TextureMatchRule rule in group)
+            {
+                string fullImgPath;
+                try
+                {
+                    fullImgPath = Path.GetFullPath(rule.ReplacementImagePath);
+                }
+                catch
+                {
+                    if (!missingTextures.Contains(rule.ReplacementImagePath, StringComparer.OrdinalIgnoreCase))
+                    {
+                        missingTextures.Add(rule.ReplacementImagePath);
+                    }
+                    groupMissingSource = true;
+                    continue;
+                }
+
+                if (!File.Exists(fullImgPath))
+                {
+                    if (!missingTextures.Contains(fullImgPath, StringComparer.OrdinalIgnoreCase))
+                    {
+                        missingTextures.Add(fullImgPath);
+                    }
+                    groupMissingSource = true;
+                    continue;
+                }
+
+                if (rule.Kind == ExtractedTextureKind.Texture2D)
+                {
+                    wholeSourcePath = fullImgPath;
+                }
+                else
+                {
+                    subSprites.Add(rule);
+                }
+            }
+
+            if (groupMissingSource || (wholeSourcePath is null && subSprites.Count == 0))
+            {
+                continue;
+            }
+
+            string targetTexName = string.IsNullOrWhiteSpace(group.Key.ParentName)
+                ? group.First().Name
+                : group.Key.ParentName;
+            string stem = FontFileHelper.SanitizeFolderSegment(targetTexName);
+            string targetFileName = $"{stem}.png";
+            int suffix = 2;
+            while (!usedTexFileNames.Add(targetFileName))
+            {
+                targetFileName = $"{stem}_{suffix}.png";
+                suffix++;
+            }
+
+            plannedTextures.Add(new PlannedTextureDeploy(
+                TargetTextureName: targetTexName,
+                OrigWidth: Math.Max(0, group.Key.OrigW),
+                OrigHeight: Math.Max(0, group.Key.OrigH),
+                TargetFileName: targetFileName,
+                ConfigRelativePath: $"{ContractConstants.GameSubdirName}/{ContractConstants.TexturesSubdirName}/{targetFileName}",
+                WholeTextureSourcePath: wholeSourcePath,
+                SubSpriteRules: subSprites));
+        }
+
+        bool hasAnyFonts = hasDefaultFont || activeMappings.Count > 0;
+        bool hasAnyTextures = activeTextureRules.Count > 0;
+        bool canDeploy = missingSources.Count == 0 && missingTextures.Count == 0 &&
+                         ((hasAnyFonts && plannedCopies.Count > 0) || (hasAnyTextures && plannedTextures.Count > 0));
         string? blockingReason = missingSources.Count > 0
             ? $"Missing {missingSources.Count} replacement font file(s): {Path.GetFileName(missingSources[0])}"
-            : (!canDeploy ? "No valid replacement fonts to deploy." : null);
+            : missingTextures.Count > 0
+                ? $"Missing {missingTextures.Count} replacement image file(s): {Path.GetFileName(missingTextures[0])}"
+                : (!canDeploy ? "No valid replacement fonts or images to deploy." : null);
 
         return new PatchDeploymentPreview(
             CanDeploy: canDeploy,
@@ -278,7 +380,10 @@ public static class PatchDeploymentService
             PlannedFontCopies: plannedCopies,
             MissingSourceFonts: missingSources,
             StaleProxyDllsToRemove: staleProxies,
-            PreservedThirdPartyDlls: preservedThirdParty);
+            PreservedThirdPartyDlls: preservedThirdParty,
+            ActiveTextureMappingsCount: activeTextureRules.Count,
+            PlannedTextureDeploys: plannedTextures,
+            MissingSourceTextures: missingTextures);
     }
 
     public static PatchDeploymentResult DeployPatch(
@@ -411,6 +516,124 @@ public static class PatchDeploymentService
                 pathMap[copy.SourcePath] = copy.ConfigRelativePath;
             }
 
+            // 3b. Deploy replacement textures (copy whole PNGs or composite edited sub-sprites onto base atlases).
+            IReadOnlyList<PlannedTextureDeploy> plannedTextures = preview.PlannedTextureDeploys ?? [];
+            string afuTexturesDir = Path.Combine(afuDir, ContractConstants.TexturesSubdirName);
+            int copiedTextures = 0;
+
+            if (plannedTextures.Count > 0)
+            {
+                Directory.CreateDirectory(afuTexturesDir);
+                var plannedTexNames = new HashSet<string>(
+                    plannedTextures.Select(t => t.TargetFileName),
+                    StringComparer.OrdinalIgnoreCase);
+
+                foreach (string existingTex in Directory.EnumerateFiles(afuTexturesDir, "*.png", SearchOption.TopDirectoryOnly))
+                {
+                    if (!plannedTexNames.Contains(Path.GetFileName(existingTex)))
+                    {
+                        try
+                        {
+                            ClearReadOnlyAndDeleteFile(existingTex);
+                        }
+                        catch (Exception ex)
+                        {
+                            warnings.Add($"Could not remove stale texture '{Path.GetFileName(existingTex)}': {ex.Message}");
+                        }
+                    }
+                }
+
+                foreach (PlannedTextureDeploy texDeploy in plannedTextures)
+                {
+                    string dstTexPath = Path.Combine(afuTexturesDir, texDeploy.TargetFileName);
+                    if (texDeploy.SubSpriteRules.Count == 0 && texDeploy.WholeTextureSourcePath is not null)
+                    {
+                        CopyFileClearingReadOnly(texDeploy.WholeTextureSourcePath, dstTexPath);
+                        copiedTextures++;
+                        continue;
+                    }
+
+                    byte[]? baseTopDown = null;
+                    int baseW = 0;
+                    int baseH = 0;
+
+                    if (texDeploy.WholeTextureSourcePath is not null)
+                    {
+                        byte[] wholeBytes = File.ReadAllBytes(texDeploy.WholeTextureSourcePath);
+                        if (!AtlasTextComposer.TryDecodeRgbaPng(wholeBytes, out baseW, out baseH, out baseTopDown))
+                        {
+                            warnings.Add($"Failed to decode whole replacement PNG '{Path.GetFileName(texDeploy.WholeTextureSourcePath)}'.");
+                            continue;
+                        }
+                    }
+                    else if (texDeploy.SubSpriteRules.Count > 0)
+                    {
+                        TextureMatchRule anchor = texDeploy.SubSpriteRules[0];
+                        baseTopDown = StaticTextureExtractor.ExtractBaseTextureTopDownRgba(
+                            gameInfo,
+                            anchor.TextureSourceAssetFile,
+                            anchor.TexturePathId,
+                            out baseW,
+                            out baseH,
+                            out string? extractErr);
+
+                        if (baseTopDown is null || baseW <= 0 || baseH <= 0)
+                        {
+                            return new PatchDeploymentResult(
+                                Success: false,
+                                BlockedByRunningProcess: false,
+                                ErrorMessage: $"Could not decode base atlas '{texDeploy.TargetTextureName}' for sub-sprite compositing: {extractErr ?? "Unknown error"}",
+                                DeployedProxyPath: dstProxyPath,
+                                DeployedCorePath: dstCorePath,
+                                DeployedConfigPath: null,
+                                CopiedFontCount: preview.PlannedFontCopies.Count,
+                                PreservedThirdPartyDlls: preview.PreservedThirdPartyDlls,
+                                Warnings: warnings,
+                                CopiedTextureCount: copiedTextures);
+                        }
+                    }
+
+                    if (baseTopDown is null || baseW <= 0 || baseH <= 0)
+                    {
+                        continue;
+                    }
+
+                    var subInputs = new List<SubSpritePatchInput>(texDeploy.SubSpriteRules.Count);
+                    foreach (TextureMatchRule rule in texDeploy.SubSpriteRules)
+                    {
+                        byte[] repPng = File.ReadAllBytes(Path.GetFullPath(rule.ReplacementImagePath));
+                        subInputs.Add(new SubSpritePatchInput(
+                            Width: Math.Max(1, rule.Width),
+                            Height: Math.Max(1, rule.Height),
+                            CropX: rule.CropX,
+                            CropY: rule.CropY,
+                            CropWidth: rule.CropWidth,
+                            CropHeight: rule.CropHeight,
+                            PadLeft: rule.PadLeft,
+                            PadTop: rule.PadTop,
+                            ReplacementPngBytes: repPng));
+                    }
+
+                    byte[] mergedPng = TextureAtlasCompositor.CompositeSubSpritesOntoBase(baseTopDown, baseW, baseH, subInputs);
+                    WriteFileClearingReadOnly(dstTexPath, mergedPng);
+                    copiedTextures++;
+                }
+            }
+            else if (Directory.Exists(afuTexturesDir))
+            {
+                foreach (string staleTex in Directory.EnumerateFiles(afuTexturesDir, "*.png", SearchOption.TopDirectoryOnly))
+                {
+                    try
+                    {
+                        ClearReadOnlyAndDeleteFile(staleTex);
+                    }
+                    catch (Exception ex)
+                    {
+                        warnings.Add($"Could not remove stale texture '{Path.GetFileName(staleTex)}': {ex.Message}");
+                    }
+                }
+            }
+
             // 4. Build, validate, and atomically write AnyFontUnity/config.json.
             RuntimeConfig runtimeConfig = BuildRuntimeConfig(gameInfo, profile, preview, options, pathMap);
             IReadOnlyList<string> validationErrors = ContractSerializer.ValidateConfig(runtimeConfig);
@@ -425,7 +648,8 @@ public static class PatchDeploymentService
                     DeployedConfigPath: null,
                     CopiedFontCount: preview.PlannedFontCopies.Count,
                     PreservedThirdPartyDlls: preview.PreservedThirdPartyDlls,
-                    Warnings: warnings);
+                    Warnings: warnings,
+                    CopiedTextureCount: copiedTextures);
             }
 
             ContractSerializer.WriteConfigAtomic(dstConfigPath, runtimeConfig);
@@ -439,7 +663,8 @@ public static class PatchDeploymentService
                 DeployedConfigPath: dstConfigPath,
                 CopiedFontCount: preview.PlannedFontCopies.Count,
                 PreservedThirdPartyDlls: preview.PreservedThirdPartyDlls,
-                Warnings: warnings);
+                Warnings: warnings,
+                CopiedTextureCount: copiedTextures);
         }
         catch (Exception ex)
         {
@@ -540,7 +765,17 @@ public static class PatchDeploymentService
                 Scale = Math.Clamp(profile.DefaultFont.Scale > 0.05f ? profile.DefaultFont.Scale : 1.0f, 0.25f, 3.0f),
                 LineHeightScale = Math.Clamp(profile.DefaultFont.LineHeightScale > 0.1f ? profile.DefaultFont.LineHeightScale : 1.0f, 0.5f, 2.5f)
             },
-            FontMappings = mappings
+            FontMappings = mappings,
+            TextureMappings = (preview.PlannedTextureDeploys ?? [])
+                .Select(t => new TextureMappingEntry
+                {
+                    TextureName = t.TargetTextureName,
+                    OrigWidth = t.OrigWidth,
+                    OrigHeight = t.OrigHeight,
+                    ImageFile = t.ConfigRelativePath,
+                    Enabled = true
+                })
+                .ToList()
         };
     }
 
@@ -638,5 +873,21 @@ public static class PatchDeploymentService
         }
 
         File.Copy(sourcePath, destinationPath, overwrite: true);
+    }
+
+    private static void WriteFileClearingReadOnly(string destinationPath, byte[] bytes)
+    {
+        if (File.Exists(destinationPath))
+        {
+            FileAttributes attrs = File.GetAttributes(destinationPath);
+            if ((attrs & FileAttributes.ReadOnly) != 0)
+            {
+                File.SetAttributes(destinationPath, attrs & ~FileAttributes.ReadOnly);
+            }
+        }
+
+        string tmp = destinationPath + ".tmp";
+        File.WriteAllBytes(tmp, bytes);
+        File.Move(tmp, destinationPath, overwrite: true);
     }
 }

@@ -302,6 +302,15 @@
                                                     CommandParameter="{Binding}"
                                                     IsEnabled="{Binding CanQuickPatch}"
                                                     Margin="0,2,5,2"/>
+                                            <Button Content="{Binding [Library.ReplaceImagesButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                    ToolTip="{Binding [Library.ReplaceImagesTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                                    Style="{StaticResource SecondaryButtonStyle}"
+                                                    Padding="10,5"
+                                                    FontSize="12"
+                                                    Command="{Binding DataContext.OpenTexturesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    IsEnabled="{Binding CanScanFonts}"
+                                                    Margin="0,2,5,2"/>
                                             <Button Content="{Binding [Library.LaunchGameButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
                                                     ToolTip="{Binding [Library.LaunchGameTooltip], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
                                                     Style="{StaticResource SecondaryButtonStyle}"

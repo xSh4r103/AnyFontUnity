@@ -2,7 +2,7 @@ namespace AnyFontUnity.Core;
 
 public static class BuildInfo
 {
-    public const string Version = "2.0.0-beta.2";
+    public const string Version = "2.0.0-beta.3";
     public const string Milestone = "M0.1";
 
     public static IReadOnlyList<string> GetExpectedCoreFiles() =>

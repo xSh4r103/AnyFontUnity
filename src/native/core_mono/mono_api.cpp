@@ -357,6 +357,64 @@ bool SafeCopyMonoArrayBytesRaw(
     }
 }
 
+bool SafeGetSystemTypeRaw(
+    MonoApi::class_get_type_t getTypeFn,
+    MonoApi::type_get_object_t getObjFn,
+    void* domain,
+    void* klass,
+    void** outTypeObj) {
+    *outTypeObj = nullptr;
+    if (!getTypeFn || !getObjFn || !domain || !klass) {
+        return false;
+    }
+    __try {
+        void* monoType = getTypeFn(klass);
+        if (!monoType) {
+            return false;
+        }
+        *outTypeObj = getObjFn(domain, monoType);
+        return *outTypeObj != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *outTypeObj = nullptr;
+        return false;
+    }
+}
+
+bool SafeReadMonoArrayElementRaw(
+    MonoApi::array_addr_with_size_t addrFn,
+    void* arrObj,
+    size_t index,
+    void** outElem) {
+    *outElem = nullptr;
+    __try {
+        char* elemPtr = addrFn
+                            ? addrFn(arrObj, static_cast<int>(sizeof(void*)), index)
+                            : (reinterpret_cast<char*>(arrObj) + sizeof(void*) * 4 + index * sizeof(void*));
+        if (!elemPtr) {
+            return false;
+        }
+        *outElem = *reinterpret_cast<void**>(elemPtr);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *outElem = nullptr;
+        return false;
+    }
+}
+
+bool SafeReadMonoArrayLengthRaw(MonoApi::array_length_t lenFn, void* arrObj, size_t* outLen) {
+    *outLen = 0;
+    if (!lenFn || !arrObj) {
+        return false;
+    }
+    __try {
+        *outLen = static_cast<size_t>(lenFn(arrObj));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *outLen = 0;
+        return false;
+    }
+}
+
 } // namespace
 
 bool MonoApi::Resolve(HMODULE hMonoModule, std::string dllName, std::string& outMissingRequired) {
@@ -426,6 +484,9 @@ bool MonoApi::Resolve(HMODULE hMonoModule, std::string dllName, std::string& out
     lookup_internal_call = reinterpret_cast<lookup_internal_call_t>(load("mono_lookup_internal_call"));
     array_new = reinterpret_cast<array_new_t>(load("mono_array_new"));
     array_addr_with_size = reinterpret_cast<array_addr_with_size_t>(load("mono_array_addr_with_size"));
+    array_length = reinterpret_cast<array_length_t>(load("mono_array_length"));
+    class_get_type = reinterpret_cast<class_get_type_t>(load("mono_class_get_type"));
+    type_get_object = reinterpret_cast<type_get_object_t>(load("mono_type_get_object"));
 
     auto checkReq = [&outMissingRequired](const void* fn, const char* name) {
         if (!fn) {
@@ -908,6 +969,105 @@ void* MonoApi::CreateManagedByteArray(void* domain, const uint8_t* data, size_t 
         return nullptr;
     }
     return arr;
+}
+
+void* MonoApi::GetSystemTypeObject(void* domain, void* klass) const {
+    if (!klass) {
+        return nullptr;
+    }
+    void* targetDomain = domain ? domain : GetRootDomain();
+    if (!targetDomain) {
+        return nullptr;
+    }
+
+    void* typeObj = nullptr;
+    if (SafeGetSystemTypeRaw(class_get_type, type_get_object, targetDomain, klass, &typeObj) && typeObj) {
+        return typeObj;
+    }
+
+    if (class_get_name && class_get_namespace) {
+        const char* ns = class_get_namespace(klass);
+        const char* name = class_get_name(klass);
+        if (name && name[0]) {
+            void* sysTypeClass = FindClass({"System"}, "Type");
+            void* mGetType = sysTypeClass ? FindMethodBySignature(sysTypeClass, "GetType", 1, "String") : nullptr;
+            if (mGetType) {
+                std::string fullName = (ns && ns[0]) ? (std::string(ns) + "." + name) : std::string(name);
+                const char* candidates[3] = {"", "UnityEngine.CoreModule", "UnityEngine"};
+                for (const char* asmName : candidates) {
+                    std::string qName = (asmName[0]) ? (fullName + ", " + asmName) : fullName;
+                    void* strArg = NewStringUtf8(targetDomain, qName);
+                    if (!strArg) continue;
+                    void* args[1] = {strArg};
+                    void* res = nullptr;
+                    void* exc = nullptr;
+                    if (SafeRuntimeInvoke(mGetType, nullptr, args, res, exc) && !exc && res) {
+                        return res;
+                    }
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+bool MonoApi::ReadManagedObjectArray(void* arrObj, std::vector<void*>& outItems) const {
+    outItems.clear();
+    if (reinterpret_cast<uintptr_t>(arrObj) < 0x10000u) {
+        return false;
+    }
+
+    constexpr size_t kMaxArrayItems = 65536;
+    size_t len = 0;
+    bool gotLen = SafeReadMonoArrayLengthRaw(array_length, arrObj, &len);
+
+    void* mGetValue = nullptr;
+    if (!gotLen) {
+        void* sysArrayClass = FindClass({"System"}, "Array");
+        if (!sysArrayClass) {
+            return false;
+        }
+        void* mGetLength = FindMethod(sysArrayClass, "get_Length", 0);
+        mGetValue = FindMethodBySignature(sysArrayClass, "GetValue", 1, "Int32");
+        if (!mGetLength || !mGetValue) {
+            return false;
+        }
+        void* lenRes = nullptr;
+        void* lenExc = nullptr;
+        int32_t lenI32 = 0;
+        if (!SafeRuntimeInvoke(mGetLength, arrObj, nullptr, lenRes, lenExc) || lenExc || !lenRes || !ReadBoxedInt32(lenRes, lenI32) || lenI32 < 0) {
+            return false;
+        }
+        len = static_cast<size_t>(lenI32);
+    }
+
+    if (len > kMaxArrayItems) {
+        len = kMaxArrayItems;
+    }
+    outItems.reserve(len);
+
+    if (gotLen) {
+        for (size_t i = 0; i < len; ++i) {
+            void* elem = nullptr;
+            if (!SafeReadMonoArrayElementRaw(array_addr_with_size, arrObj, i, &elem)) {
+                return false;
+            }
+            outItems.push_back(elem);
+        }
+        return true;
+    }
+
+    for (size_t i = 0; i < len; ++i) {
+        int32_t idx = static_cast<int32_t>(i);
+        void* args[1] = {&idx};
+        void* res = nullptr;
+        void* exc = nullptr;
+        if (!SafeRuntimeInvoke(mGetValue, arrObj, args, res, exc) || exc) {
+            return false;
+        }
+        outItems.push_back(res);
+    }
+    return true;
 }
 
 } // namespace afu::mono

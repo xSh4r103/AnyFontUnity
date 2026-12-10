@@ -16,10 +16,12 @@
 #include "mono_legacy_patcher.h"
 #include "mono_textcore_patcher.h"
 #include "mono_ngui_patcher.h"
+#include "mono_texture_patcher.h"
 
 namespace {
 
 using MonoVoidMethod_t = void (__cdecl*)(void* __this);
+using MonoStaticVoidMethod_t = void (__cdecl*)();
 using MonoSetterMethod_t = void (__cdecl*)(void* __this, void* value);
 using MonoUiLabelProcessText_t = void (__cdecl*)(void* __this, uint8_t legacyMode, uint8_t full);
 using MonoStaticFn1Ret_t = void* (__cdecl*)(void* arg0);
@@ -41,6 +43,7 @@ afu::mono::MonoTmpPatcher g_tmpPatcher;
 afu::mono::MonoLegacyPatcher g_legacyPatcher;
 afu::mono::MonoTextCorePatcher g_textCorePatcher;
 afu::mono::MonoNguiPatcher g_nguiPatcher;
+afu::mono::MonoTexturePatcher g_texturePatcher;
 
 MonoJitInit_t oMonoJitInit = nullptr;
 MonoJitInitVersion_t oMonoJitInitVersion = nullptr;
@@ -66,6 +69,12 @@ MonoVoidMethod_t oUiLabelOnInit = nullptr;
 MonoUiLabelProcessText_t oUiLabelProcessText2 = nullptr;
 MonoSetterMethod_t oUiLabelSetBitmapFont = nullptr;
 MonoSetterMethod_t oUiLabelSetTrueTypeFont = nullptr;
+MonoStaticVoidMethod_t oCanvasSendWillRenderCanvases = nullptr;
+MonoVoidMethod_t oUiImageOnEnable = nullptr;
+MonoVoidMethod_t oUiRawImageOnEnable = nullptr;
+MonoVoidMethod_t oUiSpriteOnInit = nullptr;
+MonoVoidMethod_t oUiTextureOnInit = nullptr;
+MonoVoidMethod_t oUiPanelLateUpdate = nullptr;
 
 struct ScopedMonoThreadAttach {
     const afu::mono::MonoApi* api = nullptr;
@@ -116,6 +125,7 @@ void HandleTmpComponentLifecycle(void* __this, bool allowForceMeshUpdate, const 
 void __cdecl hkUguiOnEnable(void* __this) {
     if (oUguiOnEnable) oUguiOnEnable(__this);
     HandleTmpComponentLifecycle(__this, true, "UGUI.OnEnable");
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
 }
 
 void __cdecl hkUguiAwake(void* __this) {
@@ -257,6 +267,7 @@ void HandleLegacyUiTextLifecycle(void* __this) {
 void __cdecl hkUiTextOnEnable(void* __this) {
     if (oUiTextOnEnable) oUiTextOnEnable(__this);
     HandleLegacyUiTextLifecycle(__this);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
 }
 
 void __cdecl hkUiTextOnPopulateMesh(void* __this, void* toFill) {
@@ -332,6 +343,7 @@ void InspectAndPatchUiLabel(void* __this, const char* hookTag) {
 void __cdecl hkUiLabelOnInit(void* __this) {
     if (oUiLabelOnInit) oUiLabelOnInit(__this);
     InspectAndPatchUiLabel(__this, "UILabel.OnInit");
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
 }
 
 void __cdecl hkUiLabelProcessText2(void* __this, uint8_t legacyMode, uint8_t full) {
@@ -373,6 +385,36 @@ void __cdecl hkUiLabelSetTrueTypeFont(void* __this, void* value) {
         }
     }
     if (oUiLabelSetTrueTypeFont) oUiLabelSetTrueTypeFont(__this, value);
+}
+
+void __cdecl hkCanvasSendWillRenderCanvases() {
+    if (oCanvasSendWillRenderCanvases) oCanvasSendWillRenderCanvases();
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+}
+
+void __cdecl hkUiImageOnEnable(void* __this) {
+    if (oUiImageOnEnable) oUiImageOnEnable(__this);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+}
+
+void __cdecl hkUiRawImageOnEnable(void* __this) {
+    if (oUiRawImageOnEnable) oUiRawImageOnEnable(__this);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+}
+
+void __cdecl hkUiSpriteOnInit(void* __this) {
+    if (oUiSpriteOnInit) oUiSpriteOnInit(__this);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+}
+
+void __cdecl hkUiTextureOnInit(void* __this) {
+    if (oUiTextureOnInit) oUiTextureOnInit(__this);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+}
+
+void __cdecl hkUiPanelLateUpdate(void* __this) {
+    if (oUiPanelLateUpdate) oUiPanelLateUpdate(__this);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
 }
 
 void* __cdecl hkMonoJitInit(const char* file) {
@@ -514,6 +556,7 @@ void InstallMonoHooks(void* domain) {
     g_legacyPatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
     g_textCorePatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
     g_nguiPatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
+    g_texturePatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
 
     std::unordered_set<void*> hookedPtrs;
     int hookCount = 0;
@@ -548,13 +591,23 @@ void InstallMonoHooks(void* domain) {
         if (TryInstallMonoMethodHook("NGUI.UILabel.set_trueTypeFont", g_members.mUiLabelSetTrueTypeFont, &hkUiLabelSetTrueTypeFont, &oUiLabelSetTrueTypeFont, hookedPtrs)) ++hookCount;
     }
 
+    if (g_texturePatcher.IsEnabled()) {
+        if (TryInstallMonoMethodHook("UnityEngine.Canvas.SendWillRenderCanvases", g_members.mCanvasSendWillRenderCanvases, &hkCanvasSendWillRenderCanvases, &oCanvasSendWillRenderCanvases, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("UnityEngine.UI.Image.OnEnable", g_members.mUiImageOnEnable, &hkUiImageOnEnable, &oUiImageOnEnable, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("UnityEngine.UI.RawImage.OnEnable", g_members.mUiRawImageOnEnable, &hkUiRawImageOnEnable, &oUiRawImageOnEnable, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("NGUI.UISprite.OnInit", g_members.mUiSpriteOnInit, &hkUiSpriteOnInit, &oUiSpriteOnInit, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("NGUI.UITexture.OnInit", g_members.mUiTextureOnInit, &hkUiTextureOnInit, &oUiTextureOnInit, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("NGUI.UIPanel.LateUpdate", g_members.mUiPanelLateUpdate, &hkUiPanelLateUpdate, &oUiPanelLateUpdate, hookedPtrs)) ++hookCount;
+    }
+
     g_logger.Info(
         "CORE_MONO",
         "Enabled " + std::to_string(hookCount) + " MinHook detours (Inspector=ON, TMP=" +
         (g_tmpPatcher.IsEnabled() ? "ON" : "OFF") +
         ", LegacyUI=" + (g_legacyPatcher.IsEnabled() ? "ON" : "OFF") +
         ", TextCore=" + (g_textCorePatcher.IsEnabled() ? "ON" : "OFF") +
-        ", NGUI=" + (g_nguiPatcher.IsEnabled() ? "ON" : "OFF") + ").");
+        ", NGUI=" + (g_nguiPatcher.IsEnabled() ? "ON" : "OFF") +
+        ", Textures=" + (g_texturePatcher.IsEnabled() ? "ON" : "OFF") + ").");
 }
 
 DWORD WINAPI MonoInitThread(LPVOID /*lpParam*/) {

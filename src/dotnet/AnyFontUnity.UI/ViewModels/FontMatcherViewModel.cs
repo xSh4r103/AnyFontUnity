@@ -1333,6 +1333,7 @@ public sealed class FontMatcherViewModel : ObservableObject
 
     private GameFontProfile BuildCurrentProfile(GameItemViewModel gameVm)
     {
+        List<TextureMatchRule> existingTextures = _profileStore.Load(gameVm.GameId)?.TextureMappings ?? [];
         MatcherTargetFontItem? defaultTarget = _allTargetFonts.FirstOrDefault(t => t.IsDefaultFont);
         return new GameFontProfile
         {
@@ -1363,7 +1364,8 @@ public sealed class FontMatcherViewModel : ObservableObject
                     CloneMaterialProperties = t.CloneMaterialProperties,
                     Enabled = t.Enabled
                 })
-                .ToList()
+                .ToList(),
+            TextureMappings = existingTextures
         };
     }
 
@@ -1464,7 +1466,25 @@ public sealed class FontMatcherViewModel : ObservableObject
             return;
         }
 
-        _profileStore.Delete(ActiveGame.GameId);
+        List<TextureMatchRule> existingTextures = _profileStore.Load(ActiveGame.GameId)?.TextureMappings ?? [];
+        if (existingTextures.Count > 0)
+        {
+            _profileStore.Save(new GameFontProfile
+            {
+                SchemaVersion = 1,
+                GameId = ActiveGame.GameId,
+                DisplayName = ActiveGame.DisplayName,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+                DefaultFont = new DefaultFontProfileRule(),
+                Mappings = [],
+                TextureMappings = existingTextures
+            });
+        }
+        else
+        {
+            _profileStore.Delete(ActiveGame.GameId);
+        }
+
         LoadGameTargetsAndProfile();
         _toastService.ShowInfo(_loc.Format("Toast.ProfileReset", ActiveGame.DisplayName));
     }

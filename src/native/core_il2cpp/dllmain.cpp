@@ -16,10 +16,12 @@
 #include "il2cpp_legacy_patcher.h"
 #include "il2cpp_textcore_patcher.h"
 #include "il2cpp_ngui_patcher.h"
+#include "il2cpp_texture_patcher.h"
 
 namespace {
 
 using VoidMethod_t = void (*)(void* __this, void* method_info);
+using StaticVoidMethod_t = void (*)(void* method_info);
 using Arg1VoidMethod_t = void (*)(void* __this, void* arg0, void* method_info);
 using SetterMethod_t = void (*)(void* __this, void* value, void* method_info);
 using StaticFn1Ret_t = void* (*)(void* arg0, void* method_info);
@@ -41,6 +43,7 @@ afu::il2cpp::Il2CppTmpPatcher g_tmpPatcher;
 afu::il2cpp::Il2CppLegacyPatcher g_legacyPatcher;
 afu::il2cpp::Il2CppTextCorePatcher g_textCorePatcher;
 afu::il2cpp::Il2CppNguiPatcher g_nguiPatcher;
+afu::il2cpp::Il2CppTexturePatcher g_texturePatcher;
 
 Il2CppInit_t oIl2CppInit = nullptr;
 Il2CppInitUtf16_t oIl2CppInitUtf16 = nullptr;
@@ -66,6 +69,12 @@ VoidMethod_t oUiLabelOnInit = nullptr;
 UiLabelProcessText_t oUiLabelProcessText2 = nullptr;
 SetterMethod_t oUiLabelSetBitmapFont = nullptr;
 SetterMethod_t oUiLabelSetTrueTypeFont = nullptr;
+StaticVoidMethod_t oCanvasSendWillRenderCanvases = nullptr;
+VoidMethod_t oUiImageOnEnable = nullptr;
+VoidMethod_t oUiRawImageOnEnable = nullptr;
+VoidMethod_t oUiSpriteOnInit = nullptr;
+VoidMethod_t oUiTextureOnInit = nullptr;
+VoidMethod_t oUiPanelLateUpdate = nullptr;
 
 std::string GetHostProcessExeName() {
     wchar_t buf[MAX_PATH]{};
@@ -89,6 +98,7 @@ void HandleTmpComponentLifecycle(void* __this, bool allowForceMeshUpdate, const 
 void hkUguiOnEnable(void* __this, void* method_info) {
     if (oUguiOnEnable) oUguiOnEnable(__this, method_info);
     HandleTmpComponentLifecycle(__this, true, "UGUI.OnEnable");
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
 }
 
 void hkUguiAwake(void* __this, void* method_info) {
@@ -228,6 +238,7 @@ void HandleLegacyUiTextLifecycle(void* __this) {
 void hkUiTextOnEnable(void* __this, void* method_info) {
     if (oUiTextOnEnable) oUiTextOnEnable(__this, method_info);
     HandleLegacyUiTextLifecycle(__this);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
 }
 
 void hkUiTextOnPopulateMesh(void* __this, void* toFill, void* method_info) {
@@ -299,6 +310,7 @@ void InspectAndPatchUiLabel(void* __this, const char* hookTag) {
 void hkUiLabelOnInit(void* __this, void* method_info) {
     if (oUiLabelOnInit) oUiLabelOnInit(__this, method_info);
     InspectAndPatchUiLabel(__this, "UILabel.OnInit");
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
 }
 
 void hkUiLabelProcessText2(void* __this, uint8_t legacyMode, uint8_t full, void* method_info) {
@@ -340,6 +352,36 @@ void hkUiLabelSetTrueTypeFont(void* __this, void* value, void* method_info) {
         }
     }
     if (oUiLabelSetTrueTypeFont) oUiLabelSetTrueTypeFont(__this, value, method_info);
+}
+
+void hkCanvasSendWillRenderCanvases(void* method_info) {
+    if (oCanvasSendWillRenderCanvases) oCanvasSendWillRenderCanvases(method_info);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+}
+
+void hkUiImageOnEnable(void* __this, void* method_info) {
+    if (oUiImageOnEnable) oUiImageOnEnable(__this, method_info);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+}
+
+void hkUiRawImageOnEnable(void* __this, void* method_info) {
+    if (oUiRawImageOnEnable) oUiRawImageOnEnable(__this, method_info);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+}
+
+void hkUiSpriteOnInit(void* __this, void* method_info) {
+    if (oUiSpriteOnInit) oUiSpriteOnInit(__this, method_info);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+}
+
+void hkUiTextureOnInit(void* __this, void* method_info) {
+    if (oUiTextureOnInit) oUiTextureOnInit(__this, method_info);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+}
+
+void hkUiPanelLateUpdate(void* __this, void* method_info) {
+    if (oUiPanelLateUpdate) oUiPanelLateUpdate(__this, method_info);
+    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
 }
 
 bool IsTrivialRetStub(void* targetPtr) {
@@ -431,6 +473,7 @@ void InstallInspectorHooksOnDomain(void* domain, const char* triggerSource) {
     g_legacyPatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
     g_textCorePatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
     g_nguiPatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
+    g_texturePatcher.Initialize(&g_api, &g_members, &g_logger, &g_config, g_gameDirW);
 
     std::unordered_set<void*> hookedPtrs;
     int hookCount = 0;
@@ -465,13 +508,23 @@ void InstallInspectorHooksOnDomain(void* domain, const char* triggerSource) {
         if (TryInstallMethodHook("NGUI.UILabel.set_trueTypeFont", g_members.mUiLabelSetTrueTypeFont, &hkUiLabelSetTrueTypeFont, &oUiLabelSetTrueTypeFont, hookedPtrs)) ++hookCount;
     }
 
+    if (g_texturePatcher.IsEnabled()) {
+        if (TryInstallMethodHook("UnityEngine.Canvas.SendWillRenderCanvases", g_members.mCanvasSendWillRenderCanvases, &hkCanvasSendWillRenderCanvases, &oCanvasSendWillRenderCanvases, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("UnityEngine.UI.Image.OnEnable", g_members.mUiImageOnEnable, &hkUiImageOnEnable, &oUiImageOnEnable, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("UnityEngine.UI.RawImage.OnEnable", g_members.mUiRawImageOnEnable, &hkUiRawImageOnEnable, &oUiRawImageOnEnable, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("NGUI.UISprite.OnInit", g_members.mUiSpriteOnInit, &hkUiSpriteOnInit, &oUiSpriteOnInit, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("NGUI.UITexture.OnInit", g_members.mUiTextureOnInit, &hkUiTextureOnInit, &oUiTextureOnInit, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("NGUI.UIPanel.LateUpdate", g_members.mUiPanelLateUpdate, &hkUiPanelLateUpdate, &oUiPanelLateUpdate, hookedPtrs)) ++hookCount;
+    }
+
     g_logger.Info(
         "CORE_IL2CPP",
         "Enabled " + std::to_string(hookCount) + " MinHook detours (Inspector=ON, TMP=" +
         (g_tmpPatcher.IsEnabled() ? "ON" : "OFF") +
         ", LegacyUI=" + (g_legacyPatcher.IsEnabled() ? "ON" : "OFF") +
         ", TextCore=" + (g_textCorePatcher.IsEnabled() ? "ON" : "OFF") +
-        ", NGUI=" + (g_nguiPatcher.IsEnabled() ? "ON" : "OFF") + ").");
+        ", NGUI=" + (g_nguiPatcher.IsEnabled() ? "ON" : "OFF") +
+        ", Textures=" + (g_texturePatcher.IsEnabled() ? "ON" : "OFF") + ").");
 }
 
 int hkIl2CppInit(const char* domainName) {

@@ -23,8 +23,9 @@ public enum AppPage
     Library = 0,
     Scanner = 1,
     Matcher = 2,
-    Guide = 3,
-    Settings = 4
+    Textures = 3,
+    Guide = 4,
+    Settings = 5
 }
 
 public sealed class MainViewModel : ObservableObject
@@ -33,6 +34,7 @@ public sealed class MainViewModel : ObservableObject
     private const string AuthorDiscordUrl = "https://discord.com/users/1425047328003325992";
 
     private readonly AppSettingsStore _settingsStore;
+    private readonly GameFontProfileStore _profileStore;
     private readonly ThemeService _themeService;
     private readonly DialogService _dialogService;
     private readonly LocalizationService _loc = LocalizationService.Instance;
@@ -40,6 +42,9 @@ public sealed class MainViewModel : ObservableObject
     private AppPage _activePage = AppPage.Library;
     private bool _isDragOver;
     private bool _isSyncingSelection;
+    private bool _isMainWindowReady;
+    private bool _autoUpdatePopupShown;
+    private bool _isShuttingDown;
     private FontEntryViewModel? _selectedFontForMatcher;
     private UpdateCheckResult? _latestUpdateResult;
 
@@ -63,7 +68,7 @@ public sealed class MainViewModel : ObservableObject
         ArgumentNullException.ThrowIfNull(cacheStore);
         ArgumentNullException.ThrowIfNull(fontLibraryService);
         ArgumentNullException.ThrowIfNull(fontPackService);
-        ArgumentNullException.ThrowIfNull(profileStore);
+        _profileStore = profileStore ?? throw new ArgumentNullException(nameof(profileStore));
         ArgumentException.ThrowIfNullOrWhiteSpace(coreBinariesRoot);
         _themeService = themeService ?? throw new ArgumentNullException(nameof(themeService));
         _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
@@ -82,7 +87,8 @@ public sealed class MainViewModel : ObservableObject
             OnScanGameRequested,
             OnOpenMatcherRequestedForGame,
             OnLibraryCollectionChanged,
-            OnGameToolDataCleared);
+            OnGameToolDataCleared,
+            OnOpenTexturesRequestedForGame);
 
         FontScannerVm = new FontScannerViewModel(
             cacheStore,
@@ -114,8 +120,21 @@ public sealed class MainViewModel : ObservableObject
             () => ActivePage = AppPage.Scanner,
             _ => GameLibrary.RefreshLibrarySummary());
 
+        TextureReplacerVm = new TextureReplacerViewModel(
+            new TextureCacheStore(cacheStore.CacheRootDirectory),
+            profileStore,
+            Settings,
+            coreBinariesRoot,
+            dialogService,
+            toastService,
+            () => GameLibrary.Games,
+            OnSubpageActiveGameChanged,
+            () => ActivePage = AppPage.Library,
+            _ => GameLibrary.RefreshLibrarySummary());
+
         FontScannerVm.SyncLibraryGames(GameLibrary.SelectedGame);
         FontMatcherVm.SyncLibraryGames(GameLibrary.SelectedGame);
+        TextureReplacerVm.SyncLibraryGames(GameLibrary.SelectedGame);
 
         SettingsVm = new SettingsViewModel(
             Settings,
@@ -124,19 +143,18 @@ public sealed class MainViewModel : ObservableObject
             SaveSettings,
             ExecuteFactoryReset,
             toastService,
-            checkUpdatesCallback: () => OpenUpdatesDialog(forceRefresh: true),
-            viewUpdatesHistoryCallback: () => OpenUpdatesDialog(forceRefresh: false));
+            checkUpdatesCallback: () => OpenUpdatesDialog(forceRefresh: true));
 
         NavigateLibraryCommand = new RelayCommand(() => ActivePage = AppPage.Library);
         NavigateScannerCommand = new RelayCommand(() => ActivePage = AppPage.Scanner);
         NavigateMatcherCommand = new RelayCommand(() => ActivePage = AppPage.Matcher);
+        NavigateTexturesCommand = new RelayCommand(() => ActivePage = AppPage.Textures);
         NavigateGuideCommand = new RelayCommand(() => ActivePage = AppPage.Guide);
         NavigateSettingsCommand = new RelayCommand(() => ActivePage = AppPage.Settings);
         CycleThemeCommand = new RelayCommand(CycleTheme);
         OpenGitHubCommand = new RelayCommand(() => OpenExternalUrl(GitHubRepoUrl));
         OpenBugReportCommand = new RelayCommand(ExecuteBugReportFlow);
         CheckAndOpenUpdatesCommand = new RelayCommand(() => OpenUpdatesDialog(forceRefresh: true));
-        OpenUpdatesHistoryCommand = new RelayCommand(() => OpenUpdatesDialog(forceRefresh: false));
         DismissToastCommand = new RelayCommand<ToastMessage>(toast =>
         {
             if (toast is not null)
@@ -150,6 +168,7 @@ public sealed class MainViewModel : ObservableObject
             GameLibrary.RefreshLocalization();
             FontScannerVm.RefreshLocalization();
             FontMatcherVm.RefreshLocalization();
+            TextureReplacerVm.RefreshLocalization();
             SettingsVm.RefreshLocalization();
             NotifyNavigationProperties();
         };
@@ -163,6 +182,7 @@ public sealed class MainViewModel : ObservableObject
     public GameLibraryViewModel GameLibrary { get; }
     public FontScannerViewModel FontScannerVm { get; }
     public FontMatcherViewModel FontMatcherVm { get; }
+    public TextureReplacerViewModel TextureReplacerVm { get; }
     public SettingsViewModel SettingsVm { get; }
     public ToastService ToastService { get; }
     public ObservableCollection<ToastMessage> Toasts => ToastService.Toasts;
@@ -182,13 +202,13 @@ public sealed class MainViewModel : ObservableObject
     public ICommand NavigateLibraryCommand { get; }
     public ICommand NavigateScannerCommand { get; }
     public ICommand NavigateMatcherCommand { get; }
+    public ICommand NavigateTexturesCommand { get; }
     public ICommand NavigateGuideCommand { get; }
     public ICommand NavigateSettingsCommand { get; }
     public ICommand CycleThemeCommand { get; }
     public ICommand OpenGitHubCommand { get; }
     public ICommand OpenBugReportCommand { get; }
     public ICommand CheckAndOpenUpdatesCommand { get; }
-    public ICommand OpenUpdatesHistoryCommand { get; }
     public ICommand DismissToastCommand { get; }
 
     public AppPage ActivePage
@@ -219,6 +239,12 @@ public sealed class MainViewModel : ObservableObject
     {
         get => ActivePage == AppPage.Matcher;
         set { if (value) ActivePage = AppPage.Matcher; }
+    }
+
+    public bool IsTexturesActive
+    {
+        get => ActivePage == AppPage.Textures;
+        set { if (value) ActivePage = AppPage.Textures; }
     }
 
     public bool IsGuideActive
@@ -265,6 +291,16 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        string[] pngDrops = paths
+            .Where(p => File.Exists(p) && Path.GetExtension(p).Equals(".png", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+
+        if (ActivePage == AppPage.Textures && pngDrops.Length > 0 && pngDrops.Length == paths.Length)
+        {
+            TextureReplacerVm.ImportDroppedImage(pngDrops[0]);
+            return;
+        }
+
         ActivePage = AppPage.Library;
         GameLibrary.AddPaths(paths.Where(p => File.Exists(p) || Directory.Exists(p)));
     }
@@ -294,6 +330,7 @@ public sealed class MainViewModel : ObservableObject
             {
                 FontScannerVm?.SyncLibraryGames(selected);
                 FontMatcherVm?.SyncLibraryGames(selected);
+                TextureReplacerVm?.SyncLibraryGames(selected);
             }
             finally
             {
@@ -321,6 +358,7 @@ public sealed class MainViewModel : ObservableObject
 
             FontScannerVm?.SyncLibraryGames(selected);
             FontMatcherVm?.SyncLibraryGames(selected);
+            TextureReplacerVm?.SyncLibraryGames(selected);
         }
         finally
         {
@@ -336,6 +374,7 @@ public sealed class MainViewModel : ObservableObject
         {
             FontScannerVm?.SyncLibraryGames(GameLibrary.SelectedGame);
             FontMatcherVm?.SyncLibraryGames(GameLibrary.SelectedGame);
+            TextureReplacerVm?.SyncLibraryGames(GameLibrary.SelectedGame);
         }
 
         NotifyNavigationProperties();
@@ -352,6 +391,7 @@ public sealed class MainViewModel : ObservableObject
         GameLibrary.RefreshScanStates();
         FontScannerVm?.SyncLibraryGames(GameLibrary.SelectedGame);
         FontMatcherVm?.ReloadCurrentGameTargets();
+        TextureReplacerVm?.ReloadCurrentGameTargets();
         NotifyNavigationProperties();
     }
 
@@ -392,6 +432,7 @@ public sealed class MainViewModel : ObservableObject
         Settings.IsMaximized = false;
         Settings.WindowWidth = AppSettings.DefaultWindowWidth;
         Settings.WindowHeight = AppSettings.DefaultWindowHeight;
+        Settings.UpdateReminderSnoozedUntilUtc = null;
         WindowBoundsResetRequested?.Invoke(Settings.WindowWidth, Settings.WindowHeight);
 
         string defaultLang = AppSettingsStore.ResolveDefaultLanguage(CultureInfo.CurrentUICulture);
@@ -407,6 +448,7 @@ public sealed class MainViewModel : ObservableObject
             GameLibrary.ReloadFromDisk();
             FontScannerVm.SyncLibraryGames(null);
             FontMatcherVm.ResetAfterFactoryCleanup();
+            TextureReplacerVm.ResetAfterFactoryCleanup();
         }
         finally
         {
@@ -437,6 +479,7 @@ public sealed class MainViewModel : ObservableObject
 
             FontScannerVm.SyncLibraryGames(game);
             FontMatcherVm.SyncLibraryGames(game);
+            TextureReplacerVm.SyncLibraryGames(game);
         }
         finally
         {
@@ -460,6 +503,13 @@ public sealed class MainViewModel : ObservableObject
     {
         OnSubpageActiveGameChanged(game);
         ActivePage = AppPage.Matcher;
+        NotifyNavigationProperties();
+    }
+
+    private void OnOpenTexturesRequestedForGame(GameItemViewModel game)
+    {
+        OnSubpageActiveGameChanged(game);
+        ActivePage = AppPage.Textures;
         NotifyNavigationProperties();
     }
 
@@ -565,7 +615,7 @@ public sealed class MainViewModel : ObservableObject
         ToastService.ShowSuccess(_loc.Format("Toast.BugReportSavedAndOpened", Path.GetFileName(savePath)));
     }
 
-    private static string BuildBugReportContent(BugReportDraft draft)
+    private string BuildBugReportContent(BugReportDraft draft)
     {
         var sb = new StringBuilder();
         sb.AppendLine("============================================================");
@@ -590,30 +640,45 @@ public sealed class MainViewModel : ObservableObject
             sb.AppendLine($"Text Engine    : {game.TextEngineBadge}");
             sb.AppendLine($"Patch Status   : {FormatInvariantPatchStatus(game)}");
 
-            string logPath = Path.Combine(game.GameDirectory, ContractConstants.GameSubdirName, ContractConstants.LogsSubdirName, "afu.log");
-            if (File.Exists(logPath))
+            GameFontProfile? profile = _profileStore.Load(game.GameId);
+            if (profile is not null)
             {
-                try
-                {
-                    string[] tail = File.ReadLines(logPath).TakeLast(50).ToArray();
-                    if (tail.Length > 0)
-                    {
-                        sb.AppendLine();
-                        sb.AppendLine($"--- Recent afu.log ({tail.Length} line(s)) ---");
-                        foreach (string line in tail)
-                        {
-                            sb.AppendLine(line);
-                        }
-                    }
-                }
-                catch
-                {
-                    // Ignore transient log read failures when exporting user report.
-                }
+                sb.AppendLine($"Font Rules     : Default={(profile.DefaultFont.Enabled ? "ON" : "OFF")}, Mapped={profile.Mappings.Count(m => m.Enabled)}");
+                sb.AppendLine($"Image Rules    : Mapped={profile.TextureMappings.Count(t => t.Enabled)}");
             }
+
+            string logsDir = Path.Combine(game.GameDirectory, ContractConstants.GameSubdirName, ContractConstants.LogsSubdirName);
+            AppendRecentLogTail(sb, Path.Combine(logsDir, "afu.log"), "afu.log", 50);
+            AppendRecentLogTail(sb, Path.Combine(logsDir, "core.log"), "core.log", 60);
         }
 
         return sb.ToString();
+    }
+
+    private static void AppendRecentLogTail(StringBuilder sb, string logPath, string label, int maxLines)
+    {
+        if (!File.Exists(logPath))
+        {
+            return;
+        }
+
+        try
+        {
+            string[] tail = File.ReadLines(logPath).TakeLast(maxLines).ToArray();
+            if (tail.Length > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine($"--- Recent {label} ({tail.Length} line(s)) ---");
+                foreach (string line in tail)
+                {
+                    sb.AppendLine(line);
+                }
+            }
+        }
+        catch
+        {
+            // Ignore transient log read failures when exporting user report.
+        }
     }
 
     private static string FormatInvariantUnityVersion(GameItemViewModel game)
@@ -716,21 +781,74 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    public void NotifyMainWindowShown()
+    {
+        if (!_isMainWindowReady)
+        {
+            _isMainWindowReady = true;
+            TryTriggerStartupAutoUpdatePopup();
+        }
+    }
+
+    public void NotifyMainWindowClosing()
+    {
+        _isShuttingDown = true;
+    }
+
     private void ApplyUpdateCheckResult(UpdateCheckResult result)
     {
         _latestUpdateResult = result;
         SettingsVm.UpdateCheckState(result, isChecking: false);
         OnPropertyChanged(nameof(HasAvailableUpdate));
         OnPropertyChanged(nameof(TitleBarUpdateButtonText));
+        TryTriggerStartupAutoUpdatePopup();
+    }
+
+    private void TryTriggerStartupAutoUpdatePopup()
+    {
+        if (_autoUpdatePopupShown || _isShuttingDown || !_isMainWindowReady)
+        {
+            return;
+        }
+
+        if (_latestUpdateResult is not { HasUpdate: true } ||
+            !Settings.ShouldShowAutoUpdateReminder(DateTimeOffset.UtcNow))
+        {
+            return;
+        }
+
+        Window? mainWin = Application.Current?.MainWindow;
+        if (mainWin is null || !mainWin.IsVisible)
+        {
+            return;
+        }
+
+        _autoUpdatePopupShown = true;
+        mainWin.Dispatcher.BeginInvoke(
+            System.Windows.Threading.DispatcherPriority.Background,
+            () =>
+            {
+                if (!_isShuttingDown && mainWin.IsVisible)
+                {
+                    OpenUpdatesDialog(forceRefresh: false);
+                }
+            });
     }
 
     private void OpenUpdatesDialog(bool forceRefresh)
     {
-        bool restartRequested = _dialogService.ShowUpdatesDialog(
+        (bool restartRequested, bool snoozeOneDayRequested) = _dialogService.ShowUpdatesDialog(
             initialResult: _latestUpdateResult,
             checkImmediately: forceRefresh || _latestUpdateResult is null,
             toastService: ToastService,
             onCheckCompleted: ApplyUpdateCheckResult);
+
+        if (snoozeOneDayRequested)
+        {
+            Settings.UpdateReminderSnoozedUntilUtc = DateTimeOffset.UtcNow.AddHours(24);
+            SaveSettings();
+            ToastService.ShowInfo(_loc.Get("Toast.UpdateSnoozedOneDay"));
+        }
 
         if (restartRequested)
         {
@@ -743,6 +861,7 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(IsLibraryActive));
         OnPropertyChanged(nameof(IsScannerActive));
         OnPropertyChanged(nameof(IsMatcherActive));
+        OnPropertyChanged(nameof(IsTexturesActive));
         OnPropertyChanged(nameof(IsGuideActive));
         OnPropertyChanged(nameof(IsSettingsActive));
         OnPropertyChanged(nameof(SelectedGameBannerText));

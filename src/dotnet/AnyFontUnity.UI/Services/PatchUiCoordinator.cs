@@ -50,7 +50,11 @@ public static class PatchUiCoordinator
         PatchDeploymentPreview preview = PatchDeploymentService.PreviewDeployment(gameVm.GameInfo, profile, options);
         if (!preview.CanDeploy)
         {
-            if (!preview.HasDefaultFont && preview.ActiveMappingsCount == 0 && preview.MissingSourceFonts.Count == 0)
+            if (!preview.HasDefaultFont &&
+                preview.ActiveMappingsCount == 0 &&
+                preview.MissingSourceFonts.Count == 0 &&
+                preview.ActiveTextureMappingsCount == 0 &&
+                (preview.MissingSourceTextures?.Count ?? 0) == 0)
             {
                 toastService.ShowWarning(loc.Get("Toast.PatchNoFontsAssigned"));
             }
@@ -62,21 +66,36 @@ public static class PatchUiCoordinator
             return false;
         }
 
+        string texCountPart = preview.ActiveTextureMappingsCount > 0
+            ? $", {preview.ActiveTextureMappingsCount} image(s)"
+            : string.Empty;
+
         var details = new List<string>
         {
             $"• Proxy ({preview.ArchitectureFolder}): {preview.SelectedProxyDllName}",
             $"• Core ({preview.BackendFolder}): {ContractConstants.GameSubdirName}/{preview.SelectedCoreDllName}",
-            $"• Config: {ContractConstants.GameSubdirName}/{ContractConstants.ConfigFileName} ({preview.ActiveMappingsCount} rule(s))"
+            $"• Config: {ContractConstants.GameSubdirName}/{ContractConstants.ConfigFileName} ({preview.ActiveMappingsCount} font rule(s){texCountPart})"
         };
 
-        foreach (PlannedFontCopy copy in preview.PlannedFontCopies.Take(6))
+        foreach (PlannedFontCopy copy in preview.PlannedFontCopies.Take(5))
         {
             details.Add($"• Font: {copy.ConfigRelativePath}");
         }
 
-        if (preview.PlannedFontCopies.Count > 6)
+        if (preview.PlannedFontCopies.Count > 5)
         {
-            details.Add($"• ... (+{preview.PlannedFontCopies.Count - 6} more font(s))");
+            details.Add($"• ... (+{preview.PlannedFontCopies.Count - 5} more font(s))");
+        }
+
+        IReadOnlyList<PlannedTextureDeploy> plannedTextures = preview.PlannedTextureDeploys ?? [];
+        foreach (PlannedTextureDeploy tex in plannedTextures.Take(5))
+        {
+            details.Add($"• Image: {tex.ConfigRelativePath}");
+        }
+
+        if (plannedTextures.Count > 5)
+        {
+            details.Add($"• ... (+{plannedTextures.Count - 5} more image(s))");
         }
 
         string noticeText = preview.PreservedThirdPartyDlls.Count > 0
@@ -115,11 +134,22 @@ public static class PatchUiCoordinator
             return false;
         }
 
-        toastService.ShowSuccess(loc.Format(
-            "Toast.PatchAppliedSuccess",
-            gameVm.DisplayName,
-            preview.SelectedProxyDllName,
-            result.CopiedFontCount));
+        if (result.CopiedFontCount == 0 && result.CopiedTextureCount > 0)
+        {
+            toastService.ShowSuccess(loc.Format(
+                "Toast.PatchAppliedTexturesSuccess",
+                gameVm.DisplayName,
+                preview.SelectedProxyDllName,
+                result.CopiedTextureCount));
+        }
+        else
+        {
+            toastService.ShowSuccess(loc.Format(
+                "Toast.PatchAppliedSuccess",
+                gameVm.DisplayName,
+                preview.SelectedProxyDllName,
+                result.CopiedFontCount));
+        }
         return true;
     }
 

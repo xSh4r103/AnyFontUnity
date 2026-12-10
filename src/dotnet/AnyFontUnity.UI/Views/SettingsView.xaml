@@ -169,15 +169,11 @@
                             </TextBlock.Style>
                         </TextBlock>
                     </StackPanel>
-                    <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <Button Content="{Binding [Settings.CheckUpdatesButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
                                 Style="{StaticResource PrimaryButtonStyle}"
-                                Command="{Binding CheckUpdatesCommand}"
-                                Margin="0,0,8,0"/>
-                        <Button Content="{Binding [Settings.ViewUpdatesHistoryButton], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
-                                Style="{StaticResource SecondaryButtonStyle}"
-                                Command="{Binding ViewUpdatesHistoryCommand}"/>
-                    </WrapPanel>
+                                Command="{Binding CheckUpdatesCommand}"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 

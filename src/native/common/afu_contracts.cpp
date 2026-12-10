@@ -245,6 +245,21 @@ bool LoadRuntimeConfigFromFile(const std::wstring& filePath, RuntimeConfig& outC
             }
         }
 
+        if (root.contains("texture_mappings") && root["texture_mappings"].is_array()) {
+            for (const auto& item : root["texture_mappings"]) {
+                if (!item.is_object()) {
+                    continue;
+                }
+                TextureMappingEntry entry;
+                entry.texture_name = ReadOr<std::string>(item, "texture_name", "");
+                entry.orig_width = ReadOr<int>(item, "orig_width", 0);
+                entry.orig_height = ReadOr<int>(item, "orig_height", 0);
+                entry.image_file = ReadOr<std::string>(item, "image_file", "");
+                entry.enabled = ReadOr<bool>(item, "enabled", true);
+                cfg.texture_mappings.push_back(std::move(entry));
+            }
+        }
+
         outConfig = std::move(cfg);
         return true;
     } catch (const std::exception& ex) {
@@ -284,6 +299,37 @@ const FontMappingEntry* FindFontMapping(const RuntimeConfig& config, const std::
             if (!normEntry.empty() && EqualsIgnoreCaseAscii(normEntry, normRuntime)) {
                 return &entry;
             }
+        }
+    }
+
+    return nullptr;
+}
+
+const TextureMappingEntry* FindTextureMapping(const RuntimeConfig& config, const std::string& textureName, int width, int height) {
+    if (textureName.empty()) {
+        return nullptr;
+    }
+
+    // Pass 1: Exact name (case-insensitive) + exact original dimensions
+    for (const auto& entry : config.texture_mappings) {
+        if (!entry.enabled || entry.image_file.empty()) {
+            continue;
+        }
+        if (entry.orig_width > 0 && entry.orig_height > 0 &&
+            entry.orig_width == width && entry.orig_height == height &&
+            EqualsIgnoreCaseAscii(entry.texture_name, textureName)) {
+            return &entry;
+        }
+    }
+
+    // Pass 2: Wildcard dimensions (orig_width <= 0 || orig_height <= 0)
+    for (const auto& entry : config.texture_mappings) {
+        if (!entry.enabled || entry.image_file.empty()) {
+            continue;
+        }
+        if ((entry.orig_width <= 0 || entry.orig_height <= 0) &&
+            EqualsIgnoreCaseAscii(entry.texture_name, textureName)) {
+            return &entry;
         }
     }
 

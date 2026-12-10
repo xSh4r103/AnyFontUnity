@@ -201,7 +201,35 @@
                 </StackPanel>
             </Border>
 
-            <!-- 4. Settings & Reset Handbook -->
+            <!-- 4. Replace Images Handbook -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,12" Padding="18,14">
+                <StackPanel>
+                    <TextBlock Text="{Binding [Guide.Tab.Textures.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="14.5"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource InfoBrush}"/>
+                    <TextBlock Text="{Binding [Guide.Tab.Textures.Buttons], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               LineHeight="20"
+                               Margin="0,8,0,10"/>
+                    <Border CornerRadius="8"
+                            Padding="12,9"
+                            Background="{DynamicResource InfoBgBrush}"
+                            BorderBrush="{DynamicResource InfoBrush}"
+                            BorderThickness="1">
+                        <TextBlock Text="{Binding [Guide.Tab.Textures.AtlasNote], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource InfoBrush}"
+                                   TextWrapping="Wrap"
+                                   LineHeight="19"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- 5. Settings & Reset Handbook -->
             <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,16" Padding="18,14">
                 <StackPanel>
                     <TextBlock Text="{Binding [Guide.Tab.Settings.Title], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"

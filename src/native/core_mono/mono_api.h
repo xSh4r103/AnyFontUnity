@@ -51,6 +51,9 @@ struct MonoApi {
     using lookup_internal_call_t = void* (__cdecl*)(void* method);
     using array_new_t = void* (__cdecl*)(void* domain, void* eclass, uintptr_t n);
     using array_addr_with_size_t = char* (__cdecl*)(void* array, int size, uintptr_t idx);
+    using array_length_t = uintptr_t (__cdecl*)(void* array);
+    using class_get_type_t = void* (__cdecl*)(void* klass);
+    using type_get_object_t = void* (__cdecl*)(void* domain, void* type);
 
     HMODULE monoModule = nullptr;
     uintptr_t moduleBase = 0;
@@ -100,6 +103,9 @@ struct MonoApi {
     lookup_internal_call_t lookup_internal_call = nullptr;
     array_new_t array_new = nullptr;
     array_addr_with_size_t array_addr_with_size = nullptr;
+    array_length_t array_length = nullptr;
+    class_get_type_t class_get_type = nullptr;
+    type_get_object_t type_get_object = nullptr;
 
     bool Resolve(HMODULE hMonoModule, std::string dllName, std::string& outMissingRequired);
 
@@ -125,6 +131,8 @@ struct MonoApi {
     bool ReadObjectFieldFloat(void* obj, const char* fieldName, float& outVal) const;
     bool WriteObjectFieldValue(void* obj, const char* fieldName, const void* valuePtr) const;
     void* CreateManagedByteArray(void* domain, const uint8_t* data, size_t length) const;
+    void* GetSystemTypeObject(void* domain, void* klass) const;
+    bool ReadManagedObjectArray(void* arrObj, std::vector<void*>& outItems) const;
     void* NewStringUtf8(void* domain, const std::string& utf8) const;
     void PinObject(void* obj) const;
     std::string FormatException(void* exc) const;

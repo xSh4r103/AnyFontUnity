@@ -4,10 +4,10 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>2.0.0-beta.2</Version>
+    <Version>2.0.0-beta.3</Version>
     <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.2</FileVersion>
-    <InformationalVersion>2.0.0-beta.2</InformationalVersion>
+    <FileVersion>2.0.0.3</FileVersion>
+    <InformationalVersion>2.0.0-beta.3</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>AnyFontUnity</Product>
     <Company>Sh4r</Company>

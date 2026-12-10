@@ -7,6 +7,7 @@ public static class ContractConstants
     public const string ConfigFileName = "config.json";
     public const string InspectFileName = "inspect.json";
     public const string FontsSubdirName = "fonts";
+    public const string TexturesSubdirName = "textures";
     public const string LogsSubdirName = "logs";
     public const string DefaultFontRelativePath = "AnyFontUnity/fonts/default.ttf";
 

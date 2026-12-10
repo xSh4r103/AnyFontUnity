@@ -272,6 +272,25 @@
                                 </StackPanel>
                             </RadioButton>
 
+                            <!-- Replace Images / Textures -->
+                            <RadioButton GroupName="MainNav"
+                                         Style="{StaticResource SidebarNavRadioStyle}"
+                                         IsChecked="{Binding IsTexturesActive, Mode=TwoWay}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M3 5H21V19H3V5ZM4 16L9 11L13 15L16 12L20 16M8.5 9.5A1.2 1.2 0 1 0 8.5 9.4Z"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                          StrokeThickness="1.7"
+                                          Width="16"
+                                          Height="16"
+                                          Stretch="Uniform"
+                                          Margin="0,0,10,0"/>
+                                    <TextBlock Text="{Binding [Nav.Textures], Source={x:Static loc:LocalizationService.Instance}, Mode=OneWay}"
+                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               FontWeight="{Binding FontWeight, RelativeSource={RelativeSource AncestorType=RadioButton}}"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </RadioButton>
+
                             <!-- User Guide -->
                             <RadioButton GroupName="MainNav"
                                          Style="{StaticResource SidebarNavRadioStyle}"
@@ -424,6 +443,9 @@
 
                     <views:FontMatcherView DataContext="{Binding FontMatcherVm}"
                                            Visibility="{Binding DataContext.IsMatcherActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+
+                    <views:TextureReplacerView DataContext="{Binding TextureReplacerVm}"
+                                               Visibility="{Binding DataContext.IsTexturesActive, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
 
                     <views:GuideView Visibility="{Binding IsGuideActive, Converter={StaticResource BoolToVis}}"/>
 

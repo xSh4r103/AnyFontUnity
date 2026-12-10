@@ -43,6 +43,16 @@ Most Unity games ship with static TextMeshPro font atlases covering only ASCII o
   <img src="assets/screenshots/game-library.png" alt="AnyFontUnity Game Library" width="880" />
 </p>
 
+### Replace Images (PNG & UI Sprites)
+
+| UI Button Sprite (`NGUI UIAtlas`) | Title / Banner Texture (`Texture2D`) |
+| :---: | :---: |
+| <img src="assets/screenshots/replace-images-button.png" alt="Replace Images - UI Button Sprite" width="480" /> | <img src="assets/screenshots/replace-images-chapter-title.png" alt="Replace Images - Chapter Title Texture" width="480" /> |
+
+| Character / Scene Texture (`DXT5`) | Map / Environment Texture (`RGBA32`) |
+| :---: | :---: |
+| <img src="assets/screenshots/replace-images-artwork.png" alt="Replace Images - Scene Texture2D" width="480" /> | <img src="assets/screenshots/replace-images-map.png" alt="Replace Images - Map Texture2D" width="480" /> |
+
 ## What It Supports
 
 - **No permanent game edits.** Everything stays inside a single `AnyFontUnity/` folder and a proxy DLL next to the game executable. Click *Remove Patch* at any time to restore the folder back to original.

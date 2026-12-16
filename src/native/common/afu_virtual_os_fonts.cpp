@@ -45,6 +45,9 @@ std::unordered_map<HANDLE, ActiveFindState> g_activeFindHandles;
 
 std::atomic<bool> g_hasVirtualFonts{false};
 std::atomic<bool> g_hooksInstalled{false};
+std::atomic<Logger*> g_vfsLogger{nullptr};
+std::atomic<bool> g_loggedDirScan{false};
+std::atomic<bool> g_loggedFileRedirect{false};
 
 thread_local bool t_inVirtualFontHook = false;
 
@@ -72,6 +75,29 @@ using GetFileAttributesExW_t = BOOL(WINAPI*)(
     GET_FILEEX_INFO_LEVELS fInfoLevelId,
     LPVOID lpFileInformation);
 
+using FindFirstFileA_t = HANDLE(WINAPI*)(LPCSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData);
+using FindFirstFileExA_t = HANDLE(WINAPI*)(
+    LPCSTR lpFileName,
+    FINDEX_INFO_LEVELS fInfoLevelId,
+    LPVOID lpFindFileData,
+    FINDEX_SEARCH_OPS fSearchOp,
+    LPVOID lpSearchFilter,
+    DWORD dwAdditionalFlags);
+using FindNextFileA_t = BOOL(WINAPI*)(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData);
+using CreateFileA_t = HANDLE(WINAPI*)(
+    LPCSTR lpFileName,
+    DWORD dwDesiredAccess,
+    DWORD dwShareMode,
+    LPSECURITY_ATTRIBUTES lpSecurityAttributes,
+    DWORD dwCreationDisposition,
+    DWORD dwFlagsAndAttributes,
+    HANDLE hTemplateFile);
+using GetFileAttributesA_t = DWORD(WINAPI*)(LPCSTR lpFileName);
+using GetFileAttributesExA_t = BOOL(WINAPI*)(
+    LPCSTR lpFileName,
+    GET_FILEEX_INFO_LEVELS fInfoLevelId,
+    LPVOID lpFileInformation);
+
 FindFirstFileW_t oFindFirstFileW = nullptr;
 FindFirstFileExW_t oFindFirstFileExW = nullptr;
 FindNextFileW_t oFindNextFileW = nullptr;
@@ -80,6 +106,13 @@ CreateFileW_t oCreateFileW = nullptr;
 GetFileAttributesW_t oGetFileAttributesW = nullptr;
 GetFileAttributesExW_t oGetFileAttributesExW = nullptr;
 
+FindFirstFileA_t oFindFirstFileA = nullptr;
+FindFirstFileExA_t oFindFirstFileExA = nullptr;
+FindNextFileA_t oFindNextFileA = nullptr;
+CreateFileA_t oCreateFileA = nullptr;
+GetFileAttributesA_t oGetFileAttributesA = nullptr;
+GetFileAttributesExA_t oGetFileAttributesExA = nullptr;
+
 void* g_targetFindFirstFileW = nullptr;
 void* g_targetFindFirstFileExW = nullptr;
 void* g_targetFindNextFileW = nullptr;
@@ -87,6 +120,13 @@ void* g_targetFindClose = nullptr;
 void* g_targetCreateFileW = nullptr;
 void* g_targetGetFileAttributesW = nullptr;
 void* g_targetGetFileAttributesExW = nullptr;
+
+void* g_targetFindFirstFileA = nullptr;
+void* g_targetFindFirstFileExA = nullptr;
+void* g_targetFindNextFileA = nullptr;
+void* g_targetCreateFileA = nullptr;
+void* g_targetGetFileAttributesA = nullptr;
+void* g_targetGetFileAttributesExA = nullptr;
 
 class HookReentrancyGuard {
 public:
@@ -245,6 +285,55 @@ bool TryResolveVirtualFontEntry(const wchar_t* lpFileName, VirtualFontEntry& out
     return true;
 }
 
+std::wstring AnsiToWide(const char* s) {
+    if (!s || s[0] == '\0') {
+        return {};
+    }
+    int len = MultiByteToWideChar(CP_ACP, 0, s, -1, nullptr, 0);
+    if (len <= 1) {
+        return {};
+    }
+    std::wstring out(static_cast<size_t>(len - 1), L'\0');
+    MultiByteToWideChar(CP_ACP, 0, s, -1, out.data(), len);
+    return out;
+}
+
+bool TryResolveVirtualFontEntryA(const char* lpFileName, VirtualFontEntry& outEntry) {
+    if (!lpFileName || !g_hasVirtualFonts.load(std::memory_order_acquire)) {
+        return false;
+    }
+    if (!std::strstr(lpFileName, "__AFU_FONT_") && !std::strstr(lpFileName, "__afu_font_")) {
+        return false;
+    }
+    std::wstring widePath = AnsiToWide(lpFileName);
+    if (widePath.empty()) {
+        return false;
+    }
+    return TryResolveVirtualFontEntry(widePath.c_str(), outEntry);
+}
+
+void LogDirScanOnce(const char* apiName, const wchar_t* queryW) {
+    if (!g_loggedDirScan.exchange(true, std::memory_order_acq_rel)) {
+        if (Logger* log = g_vfsLogger.load(std::memory_order_acquire)) {
+            log->Info(
+                "VFS_FONTS",
+                std::string("Intercepted C:\\Windows\\Fonts directory scan via ") + apiName +
+                    " (\"" + (queryW ? WideToUtf8(queryW) : "") + "\").");
+        }
+    }
+}
+
+void LogFileRedirectOnce(const char* apiName, const VirtualFontEntry& entry) {
+    if (!g_loggedFileRedirect.exchange(true, std::memory_order_acq_rel)) {
+        if (Logger* log = g_vfsLogger.load(std::memory_order_acquire)) {
+            log->Info(
+                "VFS_FONTS",
+                std::string("Redirected virtual OS font open via ") + apiName +
+                    ": \"" + WideToUtf8(entry.virtualNameW) + "\" -> \"" + WideToUtf8(entry.realPathW) + "\".");
+        }
+    }
+}
+
 void PopulateFindDataFromEntry(const VirtualFontEntry& entry, WIN32_FIND_DATAW* lpFindFileData) {
     if (!lpFindFileData) {
         return;
@@ -260,6 +349,55 @@ void PopulateFindDataFromEntry(const VirtualFontEntry& entry, WIN32_FIND_DATAW* 
     lpFindFileData->cAlternateFileName[0] = L'\0';
 }
 
+void PopulateFindDataFromEntryA(const VirtualFontEntry& entry, WIN32_FIND_DATAA* lpFindFileData) {
+    if (!lpFindFileData) {
+        return;
+    }
+    std::memset(lpFindFileData, 0, sizeof(WIN32_FIND_DATAA));
+    lpFindFileData->dwFileAttributes = FILE_ATTRIBUTE_NORMAL;
+    lpFindFileData->ftCreationTime = entry.attrData.ftCreationTime;
+    lpFindFileData->ftLastAccessTime = entry.attrData.ftLastAccessTime;
+    lpFindFileData->ftLastWriteTime = entry.attrData.ftLastWriteTime;
+    lpFindFileData->nFileSizeHigh = entry.attrData.nFileSizeHigh;
+    lpFindFileData->nFileSizeLow = entry.attrData.nFileSizeLow;
+    int written = WideCharToMultiByte(
+        CP_ACP,
+        0,
+        entry.virtualNameW.c_str(),
+        -1,
+        lpFindFileData->cFileName,
+        MAX_PATH,
+        nullptr,
+        nullptr);
+    if (written <= 0) {
+        lpFindFileData->cFileName[0] = '\0';
+    }
+    lpFindFileData->cFileName[MAX_PATH - 1] = '\0';
+    lpFindFileData->cAlternateFileName[0] = '\0';
+}
+
+bool TryPopNextVirtualFontForHandle(HANDLE hFindFile, VirtualFontEntry& outEntry) {
+    if (hFindFile == INVALID_HANDLE_VALUE || hFindFile == nullptr) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    auto it = g_activeFindHandles.find(hFindFile);
+    if (it == g_activeFindHandles.end()) {
+        return false;
+    }
+    while (it->second.nextIndex < g_entries.size()) {
+        const VirtualFontEntry& candidate = g_entries[it->second.nextIndex];
+        ++it->second.nextIndex;
+        if (it->second.requiredExtLowerW.empty() ||
+            candidate.extLowerW == it->second.requiredExtLowerW) {
+            outEntry = candidate;
+            return true;
+        }
+    }
+    g_activeFindHandles.erase(it);
+    return false;
+}
+
 HANDLE WINAPI hkFindFirstFileW(LPCWSTR lpFileName, LPWIN32_FIND_DATAW lpFindFileData) {
     if (t_inVirtualFontHook || !g_hasVirtualFonts.load(std::memory_order_acquire)) {
         return oFindFirstFileW(lpFileName, lpFindFileData);
@@ -270,6 +408,7 @@ HANDLE WINAPI hkFindFirstFileW(LPCWSTR lpFileName, LPWIN32_FIND_DATAW lpFindFile
     if (h != INVALID_HANDLE_VALUE) {
         std::wstring reqExt;
         if (IsWindowsFontsWildcardQuery(lpFileName, reqExt)) {
+            LogDirScanOnce("FindFirstFileW", lpFileName);
             std::lock_guard<std::mutex> lock(g_mutex);
             g_activeFindHandles[h] = ActiveFindState{0, std::move(reqExt)};
         }
@@ -293,6 +432,7 @@ HANDLE WINAPI hkFindFirstFileExW(
     if (h != INVALID_HANDLE_VALUE && (fInfoLevelId == FindExInfoStandard || fInfoLevelId == FindExInfoBasic)) {
         std::wstring reqExt;
         if (IsWindowsFontsWildcardQuery(lpFileName, reqExt)) {
+            LogDirScanOnce("FindFirstFileExW", lpFileName);
             std::lock_guard<std::mutex> lock(g_mutex);
             g_activeFindHandles[h] = ActiveFindState{0, std::move(reqExt)};
         }
@@ -316,30 +456,80 @@ BOOL WINAPI hkFindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindFileData)
         return FALSE;
     }
 
-    bool foundEntry = false;
     VirtualFontEntry matchedEntry;
-    {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        auto it = g_activeFindHandles.find(hFindFile);
-        if (it != g_activeFindHandles.end()) {
-            while (it->second.nextIndex < g_entries.size()) {
-                const VirtualFontEntry& candidate = g_entries[it->second.nextIndex];
-                ++it->second.nextIndex;
-                if (it->second.requiredExtLowerW.empty() ||
-                    candidate.extLowerW == it->second.requiredExtLowerW) {
-                    matchedEntry = candidate;
-                    foundEntry = true;
-                    break;
-                }
-            }
-            if (!foundEntry) {
-                g_activeFindHandles.erase(it);
-            }
-        }
+    if (TryPopNextVirtualFontForHandle(hFindFile, matchedEntry)) {
+        PopulateFindDataFromEntry(matchedEntry, lpFindFileData);
+        SetLastError(ERROR_SUCCESS);
+        return TRUE;
     }
 
-    if (foundEntry) {
-        PopulateFindDataFromEntry(matchedEntry, lpFindFileData);
+    SetLastError(ERROR_NO_MORE_FILES);
+    return FALSE;
+}
+
+HANDLE WINAPI hkFindFirstFileA(LPCSTR lpFileName, LPWIN32_FIND_DATAA lpFindFileData) {
+    if (t_inVirtualFontHook || !g_hasVirtualFonts.load(std::memory_order_acquire)) {
+        return oFindFirstFileA(lpFileName, lpFindFileData);
+    }
+
+    HookReentrancyGuard guard;
+    HANDLE h = oFindFirstFileA(lpFileName, lpFindFileData);
+    if (h != INVALID_HANDLE_VALUE && lpFileName) {
+        std::wstring wideQuery = AnsiToWide(lpFileName);
+        std::wstring reqExt;
+        if (IsWindowsFontsWildcardQuery(wideQuery.c_str(), reqExt)) {
+            LogDirScanOnce("FindFirstFileA", wideQuery.c_str());
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_activeFindHandles[h] = ActiveFindState{0, std::move(reqExt)};
+        }
+    }
+    return h;
+}
+
+HANDLE WINAPI hkFindFirstFileExA(
+    LPCSTR lpFileName,
+    FINDEX_INFO_LEVELS fInfoLevelId,
+    LPVOID lpFindFileData,
+    FINDEX_SEARCH_OPS fSearchOp,
+    LPVOID lpSearchFilter,
+    DWORD dwAdditionalFlags) {
+    if (t_inVirtualFontHook || !g_hasVirtualFonts.load(std::memory_order_acquire)) {
+        return oFindFirstFileExA(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags);
+    }
+
+    HookReentrancyGuard guard;
+    HANDLE h = oFindFirstFileExA(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags);
+    if (h != INVALID_HANDLE_VALUE && lpFileName && (fInfoLevelId == FindExInfoStandard || fInfoLevelId == FindExInfoBasic)) {
+        std::wstring wideQuery = AnsiToWide(lpFileName);
+        std::wstring reqExt;
+        if (IsWindowsFontsWildcardQuery(wideQuery.c_str(), reqExt)) {
+            LogDirScanOnce("FindFirstFileExA", wideQuery.c_str());
+            std::lock_guard<std::mutex> lock(g_mutex);
+            g_activeFindHandles[h] = ActiveFindState{0, std::move(reqExt)};
+        }
+    }
+    return h;
+}
+
+BOOL WINAPI hkFindNextFileA(HANDLE hFindFile, LPWIN32_FIND_DATAA lpFindFileData) {
+    if (t_inVirtualFontHook || !g_hasVirtualFonts.load(std::memory_order_acquire)) {
+        return oFindNextFileA(hFindFile, lpFindFileData);
+    }
+
+    HookReentrancyGuard guard;
+    if (oFindNextFileA(hFindFile, lpFindFileData)) {
+        return TRUE;
+    }
+
+    DWORD origErr = GetLastError();
+    if (!lpFindFileData || hFindFile == INVALID_HANDLE_VALUE || hFindFile == nullptr) {
+        SetLastError(origErr);
+        return FALSE;
+    }
+
+    VirtualFontEntry matchedEntry;
+    if (TryPopNextVirtualFontForHandle(hFindFile, matchedEntry)) {
+        PopulateFindDataFromEntryA(matchedEntry, lpFindFileData);
         SetLastError(ERROR_SUCCESS);
         return TRUE;
     }
@@ -368,6 +558,7 @@ HANDLE WINAPI hkCreateFileW(
     if (!t_inVirtualFontHook) {
         VirtualFontEntry entry;
         if (TryResolveVirtualFontEntry(lpFileName, entry)) {
+            LogFileRedirectOnce("CreateFileW", entry);
             HookReentrancyGuard guard;
             return oCreateFileW(
                 entry.realPathW.c_str(),
@@ -389,6 +580,40 @@ HANDLE WINAPI hkCreateFileW(
         hTemplateFile);
 }
 
+HANDLE WINAPI hkCreateFileA(
+    LPCSTR lpFileName,
+    DWORD dwDesiredAccess,
+    DWORD dwShareMode,
+    LPSECURITY_ATTRIBUTES lpSecurityAttributes,
+    DWORD dwCreationDisposition,
+    DWORD dwFlagsAndAttributes,
+    HANDLE hTemplateFile) {
+    if (!t_inVirtualFontHook) {
+        VirtualFontEntry entry;
+        if (TryResolveVirtualFontEntryA(lpFileName, entry)) {
+            LogFileRedirectOnce("CreateFileA", entry);
+            HookReentrancyGuard guard;
+            CreateFileW_t createW = oCreateFileW ? oCreateFileW : &CreateFileW;
+            return createW(
+                entry.realPathW.c_str(),
+                dwDesiredAccess,
+                dwShareMode,
+                lpSecurityAttributes,
+                dwCreationDisposition,
+                dwFlagsAndAttributes,
+                hTemplateFile);
+        }
+    }
+    return oCreateFileA(
+        lpFileName,
+        dwDesiredAccess,
+        dwShareMode,
+        lpSecurityAttributes,
+        dwCreationDisposition,
+        dwFlagsAndAttributes,
+        hTemplateFile);
+}
+
 DWORD WINAPI hkGetFileAttributesW(LPCWSTR lpFileName) {
     if (!t_inVirtualFontHook) {
         VirtualFontEntry entry;
@@ -398,6 +623,18 @@ DWORD WINAPI hkGetFileAttributesW(LPCWSTR lpFileName) {
         }
     }
     return oGetFileAttributesW(lpFileName);
+}
+
+DWORD WINAPI hkGetFileAttributesA(LPCSTR lpFileName) {
+    if (!t_inVirtualFontHook) {
+        VirtualFontEntry entry;
+        if (TryResolveVirtualFontEntryA(lpFileName, entry)) {
+            HookReentrancyGuard guard;
+            GetFileAttributesW_t attrW = oGetFileAttributesW ? oGetFileAttributesW : &GetFileAttributesW;
+            return attrW(entry.realPathW.c_str());
+        }
+    }
+    return oGetFileAttributesA(lpFileName);
 }
 
 BOOL WINAPI hkGetFileAttributesExW(
@@ -412,6 +649,21 @@ BOOL WINAPI hkGetFileAttributesExW(
         }
     }
     return oGetFileAttributesExW(lpFileName, fInfoLevelId, lpFileInformation);
+}
+
+BOOL WINAPI hkGetFileAttributesExA(
+    LPCSTR lpFileName,
+    GET_FILEEX_INFO_LEVELS fInfoLevelId,
+    LPVOID lpFileInformation) {
+    if (!t_inVirtualFontHook) {
+        VirtualFontEntry entry;
+        if (TryResolveVirtualFontEntryA(lpFileName, entry)) {
+            HookReentrancyGuard guard;
+            GetFileAttributesExW_t attrExW = oGetFileAttributesExW ? oGetFileAttributesExW : &GetFileAttributesExW;
+            return attrExW(entry.realPathW.c_str(), fInfoLevelId, lpFileInformation);
+        }
+    }
+    return oGetFileAttributesExA(lpFileName, fInfoLevelId, lpFileInformation);
 }
 
 std::wstring CanonicalizeExistingFilePath(const std::wstring& pathW) {
@@ -548,10 +800,14 @@ size_t RegisterVirtualOsFontsFromGame(
 }
 
 bool InstallVirtualOsFontHooks(Logger* logger) {
+    g_vfsLogger.store(logger, std::memory_order_release);
     bool expected = false;
     if (!g_hooksInstalled.compare_exchange_strong(expected, true)) {
         return true;
     }
+
+    g_loggedDirScan.store(false, std::memory_order_release);
+    g_loggedFileRedirect.store(false, std::memory_order_release);
 
     MH_STATUS mhInit = MH_Initialize();
     if (mhInit != MH_OK && mhInit != MH_ERROR_ALREADY_INITIALIZED) {
@@ -607,32 +863,51 @@ bool InstallVirtualOsFontHooks(Logger* logger) {
         return true;
     };
 
-    int hooked = 0;
-    if (resolveAndHook("FindFirstFileW", reinterpret_cast<void*>(&hkFindFirstFileW), reinterpret_cast<void**>(&oFindFirstFileW), &g_targetFindFirstFileW)) ++hooked;
-    if (resolveAndHook("FindFirstFileExW", reinterpret_cast<void*>(&hkFindFirstFileExW), reinterpret_cast<void**>(&oFindFirstFileExW), &g_targetFindFirstFileExW)) ++hooked;
-    if (resolveAndHook("FindNextFileW", reinterpret_cast<void*>(&hkFindNextFileW), reinterpret_cast<void**>(&oFindNextFileW), &g_targetFindNextFileW)) ++hooked;
-    if (resolveAndHook("FindClose", reinterpret_cast<void*>(&hkFindClose), reinterpret_cast<void**>(&oFindClose), &g_targetFindClose)) ++hooked;
-    if (resolveAndHook("CreateFileW", reinterpret_cast<void*>(&hkCreateFileW), reinterpret_cast<void**>(&oCreateFileW), &g_targetCreateFileW)) ++hooked;
-    if (resolveAndHook("GetFileAttributesW", reinterpret_cast<void*>(&hkGetFileAttributesW), reinterpret_cast<void**>(&oGetFileAttributesW), &g_targetGetFileAttributesW)) ++hooked;
-    if (resolveAndHook("GetFileAttributesExW", reinterpret_cast<void*>(&hkGetFileAttributesExW), reinterpret_cast<void**>(&oGetFileAttributesExW), &g_targetGetFileAttributesExW)) ++hooked;
+    int wideHooked = 0;
+    if (resolveAndHook("FindFirstFileW", reinterpret_cast<void*>(&hkFindFirstFileW), reinterpret_cast<void**>(&oFindFirstFileW), &g_targetFindFirstFileW)) ++wideHooked;
+    if (resolveAndHook("FindFirstFileExW", reinterpret_cast<void*>(&hkFindFirstFileExW), reinterpret_cast<void**>(&oFindFirstFileExW), &g_targetFindFirstFileExW)) ++wideHooked;
+    if (resolveAndHook("FindNextFileW", reinterpret_cast<void*>(&hkFindNextFileW), reinterpret_cast<void**>(&oFindNextFileW), &g_targetFindNextFileW)) ++wideHooked;
+    if (resolveAndHook("FindClose", reinterpret_cast<void*>(&hkFindClose), reinterpret_cast<void**>(&oFindClose), &g_targetFindClose)) ++wideHooked;
+    if (resolveAndHook("CreateFileW", reinterpret_cast<void*>(&hkCreateFileW), reinterpret_cast<void**>(&oCreateFileW), &g_targetCreateFileW)) ++wideHooked;
+    if (resolveAndHook("GetFileAttributesW", reinterpret_cast<void*>(&hkGetFileAttributesW), reinterpret_cast<void**>(&oGetFileAttributesW), &g_targetGetFileAttributesW)) ++wideHooked;
+    if (resolveAndHook("GetFileAttributesExW", reinterpret_cast<void*>(&hkGetFileAttributesExW), reinterpret_cast<void**>(&oGetFileAttributesExW), &g_targetGetFileAttributesExW)) ++wideHooked;
 
+    int ansiHooked = 0;
+    if (resolveAndHook("FindFirstFileA", reinterpret_cast<void*>(&hkFindFirstFileA), reinterpret_cast<void**>(&oFindFirstFileA), &g_targetFindFirstFileA)) ++ansiHooked;
+    if (resolveAndHook("FindFirstFileExA", reinterpret_cast<void*>(&hkFindFirstFileExA), reinterpret_cast<void**>(&oFindFirstFileExA), &g_targetFindFirstFileExA)) ++ansiHooked;
+    if (resolveAndHook("FindNextFileA", reinterpret_cast<void*>(&hkFindNextFileA), reinterpret_cast<void**>(&oFindNextFileA), &g_targetFindNextFileA)) ++ansiHooked;
+    bool ansiCreateOk = resolveAndHook("CreateFileA", reinterpret_cast<void*>(&hkCreateFileA), reinterpret_cast<void**>(&oCreateFileA), &g_targetCreateFileA);
+    if (ansiCreateOk) ++ansiHooked;
+    if (resolveAndHook("GetFileAttributesA", reinterpret_cast<void*>(&hkGetFileAttributesA), reinterpret_cast<void**>(&oGetFileAttributesA), &g_targetGetFileAttributesA)) ++ansiHooked;
+    if (resolveAndHook("GetFileAttributesExA", reinterpret_cast<void*>(&hkGetFileAttributesExA), reinterpret_cast<void**>(&oGetFileAttributesExA), &g_targetGetFileAttributesExA)) ++ansiHooked;
+
+    int hooked = wideHooked + ansiHooked;
     if (logger) {
-        logger->Info("VFS_FONTS", std::string("Installed ") + std::to_string(hooked) + "/7 Virtual OS Font hooks on " + moduleLabel + ".");
+        logger->Info("VFS_FONTS", std::string("Installed ") + std::to_string(hooked) + "/13 Virtual OS Font hooks (W+A) on " + moduleLabel + ".");
     }
-    return hooked == 7;
+    return hooked == 13 || (wideHooked == 7 && ansiCreateOk);
 }
 
 void UninstallVirtualOsFontHooks() {
     g_hasVirtualFonts.store(false, std::memory_order_release);
+    g_vfsLogger.store(nullptr, std::memory_order_release);
+    g_loggedDirScan.store(false, std::memory_order_release);
+    g_loggedFileRedirect.store(false, std::memory_order_release);
 
-    void* targets[7] = {
+    void* targets[13] = {
         g_targetFindFirstFileW,
         g_targetFindFirstFileExW,
         g_targetFindNextFileW,
         g_targetFindClose,
         g_targetCreateFileW,
         g_targetGetFileAttributesW,
-        g_targetGetFileAttributesExW
+        g_targetGetFileAttributesExW,
+        g_targetFindFirstFileA,
+        g_targetFindFirstFileExA,
+        g_targetFindNextFileA,
+        g_targetCreateFileA,
+        g_targetGetFileAttributesA,
+        g_targetGetFileAttributesExA
     };
     for (void* t : targets) {
         if (t) {
@@ -649,6 +924,13 @@ void UninstallVirtualOsFontHooks() {
     g_targetGetFileAttributesW = nullptr;
     g_targetGetFileAttributesExW = nullptr;
 
+    g_targetFindFirstFileA = nullptr;
+    g_targetFindFirstFileExA = nullptr;
+    g_targetFindNextFileA = nullptr;
+    g_targetCreateFileA = nullptr;
+    g_targetGetFileAttributesA = nullptr;
+    g_targetGetFileAttributesExA = nullptr;
+
     oFindFirstFileW = nullptr;
     oFindFirstFileExW = nullptr;
     oFindNextFileW = nullptr;
@@ -656,6 +938,13 @@ void UninstallVirtualOsFontHooks() {
     oCreateFileW = nullptr;
     oGetFileAttributesW = nullptr;
     oGetFileAttributesExW = nullptr;
+
+    oFindFirstFileA = nullptr;
+    oFindFirstFileExA = nullptr;
+    oFindNextFileA = nullptr;
+    oCreateFileA = nullptr;
+    oGetFileAttributesA = nullptr;
+    oGetFileAttributesExA = nullptr;
 
     {
         std::lock_guard<std::mutex> lock(g_mutex);

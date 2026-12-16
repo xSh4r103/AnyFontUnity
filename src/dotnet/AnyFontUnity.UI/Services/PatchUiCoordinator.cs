@@ -98,6 +98,11 @@ public static class PatchUiCoordinator
             details.Add($"• ... (+{plannedTextures.Count - 5} more image(s))");
         }
 
+        if (preview.PreservedExistingFontRulesCount > 0)
+        {
+            details.Add($"• Fonts: preserving {preview.PreservedExistingFontRulesCount} existing deployed font rule(s)");
+        }
+
         string noticeText = preview.PreservedThirdPartyDlls.Count > 0
             ? loc.Format("Dialog.ApplyPatch.NoticePreserved", string.Join(", ", preview.PreservedThirdPartyDlls))
             : loc.Get("Dialog.ApplyPatch.NoticeSafe");

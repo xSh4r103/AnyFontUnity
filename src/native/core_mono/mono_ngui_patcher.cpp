@@ -103,6 +103,7 @@ bool MonoNguiPatcher::ResolveRuleForFontName(const std::string& origName, Resolv
         if (!mapping->font_file.empty()) {
             outRule.fontFile = mapping->font_file;
             outRule.scale = (mapping->scale > 0.0f) ? mapping->scale : 1.0f;
+            outRule.lineHeightScale = (mapping->line_height_scale > 0.0f) ? mapping->line_height_scale : 1.0f;
             outRule.sourceLabel = "mapping(" + mapping->original_name + ")";
             return true;
         }
@@ -111,6 +112,7 @@ bool MonoNguiPatcher::ResolveRuleForFontName(const std::string& origName, Resolv
     if (config_->default_font.enabled && !config_->default_font.font_file.empty()) {
         outRule.fontFile = config_->default_font.font_file;
         outRule.scale = (config_->default_font.scale > 0.0f) ? config_->default_font.scale : 1.0f;
+        outRule.lineHeightScale = (config_->default_font.line_height_scale > 0.0f) ? config_->default_font.line_height_scale : 1.0f;
         outRule.sourceLabel = "default_font";
         return true;
     }
@@ -138,7 +140,7 @@ void* MonoNguiPatcher::GetOrCreateUnityDynamicFont(const std::wstring& resolvedP
     return created;
 }
 
-bool MonoNguiPatcher::PatchNguiFontIfNeeded(void* nguiFontObj, float* outScale) {
+bool MonoNguiPatcher::PatchNguiFontIfNeeded(void* nguiFontObj, float* outScale, float* outLineHeightScale) {
     if (!enabled_ || !nguiFontObj) {
         return false;
     }
@@ -147,7 +149,8 @@ bool MonoNguiPatcher::PatchNguiFontIfNeeded(void* nguiFontObj, float* outScale) 
         std::lock_guard<std::mutex> lock(mutex_);
         auto pIt = patchedUiFonts_.find(nguiFontObj);
         if (pIt != patchedUiFonts_.end()) {
-            if (outScale) *outScale = pIt->second;
+            if (outScale) *outScale = pIt->second.first;
+            if (outLineHeightScale) *outLineHeightScale = pIt->second.second;
             return true;
         }
         if (skippedUiFonts_.find(nguiFontObj) != skippedUiFonts_.end()) {
@@ -238,16 +241,19 @@ bool MonoNguiPatcher::PatchNguiFontIfNeeded(void* nguiFontObj, float* outScale) 
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        patchedUiFonts_[nguiFontObj] = rule.scale;
+        patchedUiFonts_[nguiFontObj] = {rule.scale, rule.lineHeightScale};
     }
 
     if (outScale) {
         *outScale = rule.scale;
     }
+    if (outLineHeightScale) {
+        *outLineHeightScale = rule.lineHeightScale;
+    }
 
     if (logger_) {
         char buf[96]{};
-        std::snprintf(buf, sizeof(buf), "size=%d, scale=%.2f", origDefaultSize, rule.scale);
+        std::snprintf(buf, sizeof(buf), "size=%d, scale=%.2f, lhScale=%.2f", origDefaultSize, rule.scale, rule.lineHeightScale);
         logger_->Info(
             "NGUI_PATCHER",
             "[NGUI SWAP] \"" + origName + "\" -> \"" + rule.fontFile + "\" (" + rule.sourceLabel + ", " + buf + ")");
@@ -255,7 +261,7 @@ bool MonoNguiPatcher::PatchNguiFontIfNeeded(void* nguiFontObj, float* outScale) 
     return true;
 }
 
-void* MonoNguiPatcher::ResolveReplacementForTrueTypeFont(void* origUnityFont, float* outScale) {
+void* MonoNguiPatcher::ResolveReplacementForTrueTypeFont(void* origUnityFont, float* outScale, float* outLineHeightScale) {
     if (!enabled_ || !origUnityFont || IsOurFont(origUnityFont)) {
         return nullptr;
     }
@@ -267,9 +273,12 @@ void* MonoNguiPatcher::ResolveReplacementForTrueTypeFont(void* origUnityFont, fl
         }
         auto it = origUnityFontToReplacement_.find(origUnityFont);
         if (it != origUnityFontToReplacement_.end()) {
+            auto sIt = origUnityFontToScale_.find(origUnityFont);
             if (outScale) {
-                auto sIt = origUnityFontToScale_.find(origUnityFont);
-                *outScale = (sIt != origUnityFontToScale_.end()) ? sIt->second : 1.0f;
+                *outScale = (sIt != origUnityFontToScale_.end()) ? sIt->second.first : 1.0f;
+            }
+            if (outLineHeightScale) {
+                *outLineHeightScale = (sIt != origUnityFontToScale_.end()) ? sIt->second.second : 1.0f;
             }
             return it->second;
         }
@@ -310,11 +319,14 @@ void* MonoNguiPatcher::ResolveReplacementForTrueTypeFont(void* origUnityFont, fl
     {
         std::lock_guard<std::mutex> lock(mutex_);
         origUnityFontToReplacement_[origUnityFont] = replacement;
-        origUnityFontToScale_[origUnityFont] = rule.scale;
+        origUnityFontToScale_[origUnityFont] = {rule.scale, rule.lineHeightScale};
     }
 
     if (outScale) {
         *outScale = rule.scale;
+    }
+    if (outLineHeightScale) {
+        *outLineHeightScale = rule.lineHeightScale;
     }
 
     if (logger_) {
@@ -325,11 +337,13 @@ void* MonoNguiPatcher::ResolveReplacementForTrueTypeFont(void* origUnityFont, fl
     return replacement;
 }
 
-void MonoNguiPatcher::CalibrateUiLabelOnce(void* uiLabel, float scale) {
-    if (!api_ || !members_ || !uiLabel || std::fabs(scale - 1.0f) <= 0.001f) {
+void MonoNguiPatcher::CalibrateUiLabelOnce(void* uiLabel, float scale, float lineHeightScale) {
+    if (!api_ || !members_ || !uiLabel) {
         return;
     }
-    if (!members_->mUiLabelGetFontSize || !members_->mUiLabelSetFontSize) {
+    bool needScale = std::fabs(scale - 1.0f) > 0.001f;
+    bool needLh = std::fabs(lineHeightScale - 1.0f) > 0.001f;
+    if (!needScale && !needLh) {
         return;
     }
 
@@ -340,16 +354,41 @@ void MonoNguiPatcher::CalibrateUiLabelOnce(void* uiLabel, float scale) {
         }
     }
 
-    void* r = nullptr;
-    void* e = nullptr;
-    int32_t curSize = 0;
-    if (api_->SafeRuntimeInvoke(members_->mUiLabelGetFontSize, uiLabel, nullptr, r, e) &&
-        !e && r && api_->ReadBoxedInt32(r, curSize) && curSize > 0) {
-        int32_t newSize = std::max<int32_t>(4, static_cast<int32_t>(std::lround(static_cast<double>(curSize) * scale)));
-        void* args[1] = {&newSize};
-        void* sr = nullptr;
-        void* se = nullptr;
-        api_->SafeRuntimeInvoke(members_->mUiLabelSetFontSize, uiLabel, args, sr, se);
+    int32_t effectiveFontSize = 20;
+    if (members_->mUiLabelGetFontSize) {
+        void* r = nullptr;
+        void* e = nullptr;
+        int32_t curSize = 0;
+        if (api_->SafeRuntimeInvoke(members_->mUiLabelGetFontSize, uiLabel, nullptr, r, e) &&
+            !e && r && api_->ReadBoxedInt32(r, curSize) && curSize > 0) {
+            effectiveFontSize = curSize;
+            if (needScale && members_->mUiLabelSetFontSize) {
+                int32_t newSize = std::max<int32_t>(4, static_cast<int32_t>(std::lround(static_cast<double>(curSize) * scale)));
+                void* args[1] = {&newSize};
+                void* sr = nullptr;
+                void* se = nullptr;
+                if (api_->SafeRuntimeInvoke(members_->mUiLabelSetFontSize, uiLabel, args, sr, se) && !se) {
+                    effectiveFontSize = newSize;
+                }
+            }
+        }
+    }
+
+    if (needLh && members_->mUiLabelGetSpacingY && members_->mUiLabelSetSpacingY) {
+        void* r = nullptr;
+        void* e = nullptr;
+        int32_t curSpacingY = 0;
+        if (api_->SafeRuntimeInvoke(members_->mUiLabelGetSpacingY, uiLabel, nullptr, r, e) &&
+            !e && r && api_->ReadBoxedInt32(r, curSpacingY)) {
+            int32_t delta = static_cast<int32_t>(std::lround(static_cast<double>(effectiveFontSize) * (lineHeightScale - 1.0)));
+            int32_t minSpacing = -(effectiveFontSize / 2);
+            int32_t maxSpacing = effectiveFontSize * 2;
+            int32_t newSpacing = std::clamp(curSpacingY + delta, minSpacing, maxSpacing);
+            void* args[1] = {&newSpacing};
+            void* sr = nullptr;
+            void* se = nullptr;
+            api_->SafeRuntimeInvoke(members_->mUiLabelSetSpacingY, uiLabel, args, sr, se);
+        }
     }
 }
 
@@ -369,9 +408,10 @@ void MonoNguiPatcher::PatchUiLabel(void* uiLabel, const char* /*hookTag*/) {
         void* exc = nullptr;
         if (api_->SafeRuntimeInvoke(members_->mUiLabelGetBitmapFont, uiLabel, nullptr, bitmapFont, exc) && !exc && bitmapFont) {
             float scale = 1.0f;
-            if (PatchNguiFontIfNeeded(bitmapFont, &scale)) {
+            float lhScale = 1.0f;
+            if (PatchNguiFontIfNeeded(bitmapFont, &scale, &lhScale)) {
                 ScopedNguiPatcherGuard guard;
-                CalibrateUiLabelOnce(uiLabel, scale);
+                CalibrateUiLabelOnce(uiLabel, scale, lhScale);
             }
             return;
         }
@@ -383,13 +423,14 @@ void MonoNguiPatcher::PatchUiLabel(void* uiLabel, const char* /*hookTag*/) {
         if (api_->SafeRuntimeInvoke(members_->mUiLabelGetTrueTypeFont, uiLabel, nullptr, ttFont, exc) && !exc && ttFont) {
             if (!IsOurFont(ttFont)) {
                 float scale = 1.0f;
-                if (void* rep = ResolveReplacementForTrueTypeFont(ttFont, &scale)) {
+                float lhScale = 1.0f;
+                if (void* rep = ResolveReplacementForTrueTypeFont(ttFont, &scale, &lhScale)) {
                     ScopedNguiPatcherGuard guard;
                     void* args[1] = {rep};
                     void* sr = nullptr;
                     void* se = nullptr;
                     if (api_->SafeRuntimeInvoke(members_->mUiLabelSetTrueTypeFont, uiLabel, args, sr, se) && !se) {
-                        CalibrateUiLabelOnce(uiLabel, scale);
+                        CalibrateUiLabelOnce(uiLabel, scale, lhScale);
                     }
                 }
             }

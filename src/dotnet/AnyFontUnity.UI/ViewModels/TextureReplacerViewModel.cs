@@ -172,6 +172,7 @@ public sealed class TextureReplacerViewModel : ObservableObject
     private readonly Action<GameItemViewModel?> _selectGameCallback;
     private readonly Action _navigateLibraryCallback;
     private readonly Action<GameItemViewModel>? _onGamePatchStateChanged;
+    private readonly Func<string, (DefaultFontProfileRule DefaultFont, List<FontMatchRule> Mappings)?>? _getUnsavedFontRules;
 
     private readonly List<TextureTargetItemViewModel> _allEntries = [];
 
@@ -216,7 +217,8 @@ public sealed class TextureReplacerViewModel : ObservableObject
         Func<IReadOnlyList<GameItemViewModel>> getLibraryGames,
         Action<GameItemViewModel?> selectGameCallback,
         Action navigateLibraryCallback,
-        Action<GameItemViewModel>? onGamePatchStateChanged = null)
+        Action<GameItemViewModel>? onGamePatchStateChanged = null,
+        Func<string, (DefaultFontProfileRule DefaultFont, List<FontMatchRule> Mappings)?>? getUnsavedFontRules = null)
     {
         _textureCacheStore = textureCacheStore ?? throw new ArgumentNullException(nameof(textureCacheStore));
         _profileStore = profileStore ?? throw new ArgumentNullException(nameof(profileStore));
@@ -228,6 +230,7 @@ public sealed class TextureReplacerViewModel : ObservableObject
         _selectGameCallback = selectGameCallback ?? throw new ArgumentNullException(nameof(selectGameCallback));
         _navigateLibraryCallback = navigateLibraryCallback ?? throw new ArgumentNullException(nameof(navigateLibraryCallback));
         _onGamePatchStateChanged = onGamePatchStateChanged;
+        _getUnsavedFontRules = getUnsavedFontRules;
 
         GoToLibraryCommand = new RelayCommand(_navigateLibraryCallback);
         _scanTexturesCommand = new RelayCommand(StartTextureScan, () => ActiveGame is not null && !IsScanning);
@@ -255,6 +258,7 @@ public sealed class TextureReplacerViewModel : ObservableObject
 
     public ObservableCollection<GameItemViewModel> AvailableGames { get; } = [];
     public ObservableCollection<TextureTargetItemViewModel> FilteredEntries { get; } = [];
+    public event Action? FilterApplied;
 
     public ICommand GoToLibraryCommand { get; }
     public ICommand ScanTexturesCommand => _scanTexturesCommand;
@@ -715,10 +719,7 @@ public sealed class TextureReplacerViewModel : ObservableObject
                 continue;
             }
 
-            if (!string.IsNullOrEmpty(q) &&
-                !item.Entry.Name.Contains(q, StringComparison.OrdinalIgnoreCase) &&
-                !item.Entry.ParentTextureName.Contains(q, StringComparison.OrdinalIgnoreCase) &&
-                !item.DimensionsText.Contains(q, StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrEmpty(q) && !TextureSearchMatcher.Matches(item.Entry, q))
             {
                 continue;
             }
@@ -728,6 +729,7 @@ public sealed class TextureReplacerViewModel : ObservableObject
 
         OnPropertyChanged(nameof(SelectedEntry));
         RaiseCommandStates();
+        FilterApplied?.Invoke();
     }
 
     private async void StartTextureScan()
@@ -1079,43 +1081,69 @@ public sealed class TextureReplacerViewModel : ObservableObject
         _toastService.ShowInfo(_loc.Format("Toast.TextureReset", ActiveGame.DisplayName));
     }
 
+    public List<TextureMatchRule>? TryCaptureCurrentTextureRules(string gameId)
+    {
+        if (ActiveGame is null ||
+            !string.Equals(ActiveGame.GameId, gameId, StringComparison.OrdinalIgnoreCase) ||
+            !_hasManifest)
+        {
+            return null;
+        }
+
+        return CollectAssignedTextureRules();
+    }
+
+    private List<TextureMatchRule> CollectAssignedTextureRules() =>
+        _allEntries
+            .Where(e => e.HasAssignment)
+            .Select(e => new TextureMatchRule
+            {
+                EntryId = e.Entry.Id,
+                Kind = e.Entry.Kind,
+                Name = e.Entry.Name,
+                ParentTextureName = e.Entry.ParentTextureName,
+                TextureSourceAssetFile = e.Entry.TextureSourceAssetFile,
+                TexturePathId = e.Entry.TexturePathId,
+                TextureWidth = e.Entry.TextureWidth,
+                TextureHeight = e.Entry.TextureHeight,
+                Width = e.Entry.Width,
+                Height = e.Entry.Height,
+                CropX = e.Entry.CropX,
+                CropY = e.Entry.CropY,
+                CropWidth = e.Entry.CropWidth,
+                CropHeight = e.Entry.CropHeight,
+                PadLeft = e.Entry.PadLeft,
+                PadRight = e.Entry.PadRight,
+                PadTop = e.Entry.PadTop,
+                PadBottom = e.Entry.PadBottom,
+                ReplacementImagePath = e.ReplacementImagePath,
+                Enabled = e.Enabled
+            })
+            .ToList();
+
     private GameFontProfile BuildCurrentProfile(GameItemViewModel gameVm)
     {
         GameFontProfile? existing = _profileStore.Load(gameVm.GameId);
+        (DefaultFontProfileRule DefaultFont, List<FontMatchRule> Mappings)? unsavedFonts = _getUnsavedFontRules?.Invoke(gameVm.GameId);
+        bool hasUnsavedFonts = unsavedFonts is { } uf &&
+            ((uf.DefaultFont.Enabled && !string.IsNullOrWhiteSpace(uf.DefaultFont.FontPath)) || uf.Mappings.Count > 0);
+
+        DefaultFontProfileRule defaultFont = hasUnsavedFonts
+            ? unsavedFonts!.Value.DefaultFont
+            : (existing?.DefaultFont ?? new DefaultFontProfileRule { Enabled = false });
+        List<FontMatchRule> fontMappings = hasUnsavedFonts
+            ? unsavedFonts!.Value.Mappings
+            : (existing?.Mappings ?? []);
+
         return new GameFontProfile
         {
             SchemaVersion = 1,
             GameId = gameVm.GameId,
             DisplayName = gameVm.DisplayName,
             UpdatedAtUtc = DateTimeOffset.UtcNow,
-            DefaultFont = existing?.DefaultFont ?? new DefaultFontProfileRule { Enabled = false },
-            Mappings = existing?.Mappings ?? [],
-            TextureMappings = _allEntries
-                .Where(e => e.HasAssignment)
-                .Select(e => new TextureMatchRule
-                {
-                    EntryId = e.Entry.Id,
-                    Kind = e.Entry.Kind,
-                    Name = e.Entry.Name,
-                    ParentTextureName = e.Entry.ParentTextureName,
-                    TextureSourceAssetFile = e.Entry.TextureSourceAssetFile,
-                    TexturePathId = e.Entry.TexturePathId,
-                    TextureWidth = e.Entry.TextureWidth,
-                    TextureHeight = e.Entry.TextureHeight,
-                    Width = e.Entry.Width,
-                    Height = e.Entry.Height,
-                    CropX = e.Entry.CropX,
-                    CropY = e.Entry.CropY,
-                    CropWidth = e.Entry.CropWidth,
-                    CropHeight = e.Entry.CropHeight,
-                    PadLeft = e.Entry.PadLeft,
-                    PadRight = e.Entry.PadRight,
-                    PadTop = e.Entry.PadTop,
-                    PadBottom = e.Entry.PadBottom,
-                    ReplacementImagePath = e.ReplacementImagePath,
-                    Enabled = e.Enabled
-                })
-                .ToList()
+            DefaultFont = defaultFont,
+            Mappings = fontMappings,
+            TextureMappings = CollectAssignedTextureRules()
         };
     }
 

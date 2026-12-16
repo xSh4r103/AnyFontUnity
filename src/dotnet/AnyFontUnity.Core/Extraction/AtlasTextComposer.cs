@@ -69,7 +69,8 @@ public static class AtlasTextComposer
         float AdvanceWidth);
 
     /// <summary>
-    /// Decodes a standard 8-bit PNG (ColorType 0/2/3/4/6, non-interlaced) into tightly packed RGBA32 bytes.
+    /// Decodes a standard PNG (8/1/2/4/16-bit, ColorType 0/2/3/4/6, optional Adam7 interlace and tRNS)
+    /// into tightly packed 8-bit RGBA32 bytes.
     /// </summary>
     public static bool TryDecodeRgbaPng(byte[] pngBytes, out int width, out int height, out byte[] rgbaPixels)
     {
@@ -120,7 +121,22 @@ public static class AtlasTextComposer
                 interlace = chunkData[12];
 
                 if (width <= 0 || height <= 0 || width > 16384 || height > 16384 ||
-                    bitDepth != 8 || compression != 0 || filterMethod != 0 || interlace != 0)
+                    compression != 0 || filterMethod != 0 || interlace is not (0 or 1))
+                {
+                    return false;
+                }
+
+                bool validCombo = colorType switch
+                {
+                    0 => bitDepth is 1 or 2 or 4 or 8 or 16,
+                    2 => bitDepth is 8 or 16,
+                    3 => bitDepth is 1 or 2 or 4 or 8,
+                    4 => bitDepth is 8 or 16,
+                    6 => bitDepth is 8 or 16,
+                    _ => false
+                };
+
+                if (!validCombo)
                 {
                     return false;
                 }
@@ -157,25 +173,49 @@ public static class AtlasTextComposer
             return false;
         }
 
-        int bytesPerPixel = colorType switch
+        int channels = colorType switch
         {
-            0 => 1, // Grayscale
-            2 => 3, // RGB
-            3 => 1, // Indexed Palette
-            4 => 2, // Grayscale + Alpha
-            6 => 4, // RGBA
+            0 => 1,
+            2 => 3,
+            3 => 1,
+            4 => 2,
+            6 => 4,
             _ => 0
         };
 
-        if (bytesPerPixel == 0)
+        int bitsPerPixel = channels * bitDepth;
+        int filterStep = Math.Max(1, (bitsPerPixel + 7) / 8);
+
+        (int x0, int y0, int xStep, int yStep)[] passes = interlace == 0
+            ? [(0, 0, 1, 1)]
+            : [
+                (0, 0, 8, 8),
+                (4, 0, 8, 8),
+                (0, 4, 4, 8),
+                (2, 0, 4, 4),
+                (0, 2, 2, 4),
+                (1, 0, 2, 2),
+                (0, 1, 1, 2)
+              ];
+
+        long expectedDecompressedLength = 0;
+        foreach ((int x0, int y0, int xStep, int yStep) pass in passes)
+        {
+            int passW = width > pass.x0 ? (width - pass.x0 + pass.xStep - 1) / pass.xStep : 0;
+            int passH = height > pass.y0 ? (height - pass.y0 + pass.yStep - 1) / pass.yStep : 0;
+            if (passW > 0 && passH > 0)
+            {
+                long passStride = ((long)passW * bitsPerPixel + 7) / 8;
+                expectedDecompressedLength += (long)passH * (passStride + 1);
+            }
+        }
+
+        if (expectedDecompressedLength <= 0 || expectedDecompressedLength > 512L * 1024 * 1024)
         {
             return false;
         }
 
-        int scanlineStride = checked(width * bytesPerPixel);
-        long expectedDecompressedLength = (long)height * (scanlineStride + 1);
         byte[] rawData = new byte[expectedDecompressedLength];
-
         try
         {
             idatBuffer.Position = 0;
@@ -202,101 +242,216 @@ public static class AtlasTextComposer
             return false;
         }
 
-        byte[] unfiltered = new byte[checked(height * scanlineStride)];
-        byte[] prevRow = new byte[scanlineStride];
+        rgbaPixels = new byte[checked(width * height * 4)];
+        int rawOffset = 0;
 
-        for (int y = 0; y < height; y++)
+        foreach ((int x0, int y0, int xStep, int yStep) pass in passes)
         {
-            int rawRowStart = y * (scanlineStride + 1);
-            byte filterType = rawData[rawRowStart];
-            ReadOnlySpan<byte> srcRow = rawData.AsSpan(rawRowStart + 1, scanlineStride);
-            Span<byte> dstRow = unfiltered.AsSpan(y * scanlineStride, scanlineStride);
-
-            for (int x = 0; x < scanlineStride; x++)
+            int passW = width > pass.x0 ? (width - pass.x0 + pass.xStep - 1) / pass.xStep : 0;
+            int passH = height > pass.y0 ? (height - pass.y0 + pass.yStep - 1) / pass.yStep : 0;
+            if (passW <= 0 || passH <= 0)
             {
-                byte raw = srcRow[x];
-                byte a = x >= bytesPerPixel ? dstRow[x - bytesPerPixel] : (byte)0;
-                byte b = prevRow[x];
-                byte c = x >= bytesPerPixel ? prevRow[x - bytesPerPixel] : (byte)0;
-
-                byte recon = filterType switch
-                {
-                    0 => raw,
-                    1 => unchecked((byte)(raw + a)),
-                    2 => unchecked((byte)(raw + b)),
-                    3 => unchecked((byte)(raw + ((a + b) >> 1))),
-                    4 => unchecked((byte)(raw + PaethPredictor(a, b, c))),
-                    _ => raw
-                };
-
-                dstRow[x] = recon;
+                continue;
             }
 
-            dstRow.CopyTo(prevRow);
-        }
+            int scanlineStride = (passW * bitsPerPixel + 7) / 8;
+            byte[] prevRow = new byte[scanlineStride];
+            byte[] curRow = new byte[scanlineStride];
 
-        rgbaPixels = new byte[checked(width * height * 4)];
-        if (colorType == 6)
-        {
-            Buffer.BlockCopy(unfiltered, 0, rgbaPixels, 0, rgbaPixels.Length);
-            return true;
-        }
-
-        int pixelCount = width * height;
-        for (int i = 0; i < pixelCount; i++)
-        {
-            int dst = i * 4;
-            switch (colorType)
+            for (int py = 0; py < passH; py++)
             {
-                case 0: // Gray -> RGB + opaque alpha
-                {
-                    byte g = unfiltered[i];
-                    rgbaPixels[dst] = g;
-                    rgbaPixels[dst + 1] = g;
-                    rgbaPixels[dst + 2] = g;
-                    rgbaPixels[dst + 3] = 255;
-                    break;
-                }
-                case 2: // RGB -> RGBA
-                {
-                    int src = i * 3;
-                    rgbaPixels[dst] = unfiltered[src];
-                    rgbaPixels[dst + 1] = unfiltered[src + 1];
-                    rgbaPixels[dst + 2] = unfiltered[src + 2];
-                    rgbaPixels[dst + 3] = 255;
-                    break;
-                }
-                case 3: // Indexed Palette (PLTE + optional tRNS) -> RGBA
-                {
-                    int palIndex = unfiltered[i];
-                    int palOffset = palIndex * 3;
-                    if (palOffset + 2 < paletteRgb!.Length)
-                    {
-                        rgbaPixels[dst] = paletteRgb[palOffset];
-                        rgbaPixels[dst + 1] = paletteRgb[palOffset + 1];
-                        rgbaPixels[dst + 2] = paletteRgb[palOffset + 2];
-                    }
+                byte filterType = rawData[rawOffset++];
+                ReadOnlySpan<byte> srcRow = rawData.AsSpan(rawOffset, scanlineStride);
+                rawOffset += scanlineStride;
 
-                    rgbaPixels[dst + 3] = transparencyChunk is not null && palIndex < transparencyChunk.Length
-                        ? transparencyChunk[palIndex]
-                        : (byte)255;
-                    break;
-                }
-                case 4: // GrayAlpha -> RGBA
+                for (int x = 0; x < scanlineStride; x++)
                 {
-                    int src = i * 2;
-                    byte g = unfiltered[src];
-                    rgbaPixels[dst] = g;
-                    rgbaPixels[dst + 1] = g;
-                    rgbaPixels[dst + 2] = g;
-                    rgbaPixels[dst + 3] = unfiltered[src + 1];
-                    break;
+                    byte raw = srcRow[x];
+                    byte a = x >= filterStep ? curRow[x - filterStep] : (byte)0;
+                    byte b = prevRow[x];
+                    byte c = x >= filterStep ? prevRow[x - filterStep] : (byte)0;
+
+                    curRow[x] = filterType switch
+                    {
+                        0 => raw,
+                        1 => unchecked((byte)(raw + a)),
+                        2 => unchecked((byte)(raw + b)),
+                        3 => unchecked((byte)(raw + ((a + b) >> 1))),
+                        4 => unchecked((byte)(raw + PaethPredictor(a, b, c))),
+                        _ => raw
+                    };
+                }
+
+                Buffer.BlockCopy(curRow, 0, prevRow, 0, scanlineStride);
+                int imgY = pass.y0 + py * pass.yStep;
+
+                for (int px = 0; px < passW; px++)
+                {
+                    int imgX = pass.x0 + px * pass.xStep;
+                    int dst = (imgY * width + imgX) * 4;
+                    DecodePngPixelToRgba32(
+                        curRow,
+                        px,
+                        colorType,
+                        bitDepth,
+                        paletteRgb,
+                        transparencyChunk,
+                        rgbaPixels.AsSpan(dst, 4));
                 }
             }
         }
 
         return true;
     }
+
+    private static void DecodePngPixelToRgba32(
+        ReadOnlySpan<byte> rowBytes,
+        int pixelIndex,
+        byte colorType,
+        byte bitDepth,
+        byte[]? paletteRgb,
+        byte[]? tRns,
+        Span<byte> dstRgba)
+    {
+        switch (colorType)
+        {
+            case 0: // Grayscale (1/2/4/8/16-bit + optional 2-byte tRNS key)
+            {
+                ushort rawGray = ReadSample(rowBytes, pixelIndex, bitDepth);
+                byte g = ScaleSampleToByte(rawGray, bitDepth);
+                bool transparent = tRns is { Length: >= 2 } &&
+                                   BinaryPrimitives.ReadUInt16BigEndian(tRns) == rawGray;
+                dstRgba[0] = g;
+                dstRgba[1] = g;
+                dstRgba[2] = g;
+                dstRgba[3] = transparent ? (byte)0 : (byte)255;
+                break;
+            }
+            case 2: // RGB (8/16-bit + optional 6-byte tRNS key)
+            {
+                if (bitDepth == 16)
+                {
+                    int off = pixelIndex * 6;
+                    ushort r16 = BinaryPrimitives.ReadUInt16BigEndian(rowBytes.Slice(off, 2));
+                    ushort g16 = BinaryPrimitives.ReadUInt16BigEndian(rowBytes.Slice(off + 2, 2));
+                    ushort b16 = BinaryPrimitives.ReadUInt16BigEndian(rowBytes.Slice(off + 4, 2));
+                    bool transparent = tRns is { Length: >= 6 } &&
+                                       BinaryPrimitives.ReadUInt16BigEndian(tRns.AsSpan(0, 2)) == r16 &&
+                                       BinaryPrimitives.ReadUInt16BigEndian(tRns.AsSpan(2, 2)) == g16 &&
+                                       BinaryPrimitives.ReadUInt16BigEndian(tRns.AsSpan(4, 2)) == b16;
+                    dstRgba[0] = (byte)(r16 >> 8);
+                    dstRgba[1] = (byte)(g16 >> 8);
+                    dstRgba[2] = (byte)(b16 >> 8);
+                    dstRgba[3] = transparent ? (byte)0 : (byte)255;
+                }
+                else
+                {
+                    int off = pixelIndex * 3;
+                    byte r = rowBytes[off];
+                    byte g = rowBytes[off + 1];
+                    byte b = rowBytes[off + 2];
+                    bool transparent = tRns is { Length: >= 6 } &&
+                                       tRns[1] == r && tRns[3] == g && tRns[5] == b;
+                    dstRgba[0] = r;
+                    dstRgba[1] = g;
+                    dstRgba[2] = b;
+                    dstRgba[3] = transparent ? (byte)0 : (byte)255;
+                }
+                break;
+            }
+            case 3: // Indexed palette (1/2/4/8-bit + optional tRNS alpha table)
+            {
+                int palIndex = ReadSample(rowBytes, pixelIndex, bitDepth);
+                int palOffset = palIndex * 3;
+                if (paletteRgb is not null && palOffset + 2 < paletteRgb.Length)
+                {
+                    dstRgba[0] = paletteRgb[palOffset];
+                    dstRgba[1] = paletteRgb[palOffset + 1];
+                    dstRgba[2] = paletteRgb[palOffset + 2];
+                }
+                else
+                {
+                    dstRgba[0] = 0;
+                    dstRgba[1] = 0;
+                    dstRgba[2] = 0;
+                }
+
+                dstRgba[3] = tRns is not null && palIndex < tRns.Length ? tRns[palIndex] : (byte)255;
+                break;
+            }
+            case 4: // Grayscale + Alpha (8/16-bit)
+            {
+                if (bitDepth == 16)
+                {
+                    int off = pixelIndex * 4;
+                    byte g = rowBytes[off];
+                    dstRgba[0] = g;
+                    dstRgba[1] = g;
+                    dstRgba[2] = g;
+                    dstRgba[3] = rowBytes[off + 2];
+                }
+                else
+                {
+                    int off = pixelIndex * 2;
+                    byte g = rowBytes[off];
+                    dstRgba[0] = g;
+                    dstRgba[1] = g;
+                    dstRgba[2] = g;
+                    dstRgba[3] = rowBytes[off + 1];
+                }
+                break;
+            }
+            case 6: // RGBA (8/16-bit)
+            {
+                if (bitDepth == 16)
+                {
+                    int off = pixelIndex * 8;
+                    dstRgba[0] = rowBytes[off];
+                    dstRgba[1] = rowBytes[off + 2];
+                    dstRgba[2] = rowBytes[off + 4];
+                    dstRgba[3] = rowBytes[off + 6];
+                }
+                else
+                {
+                    int off = pixelIndex * 4;
+                    dstRgba[0] = rowBytes[off];
+                    dstRgba[1] = rowBytes[off + 1];
+                    dstRgba[2] = rowBytes[off + 2];
+                    dstRgba[3] = rowBytes[off + 3];
+                }
+                break;
+            }
+        }
+    }
+
+    private static ushort ReadSample(ReadOnlySpan<byte> rowBytes, int pixelIndex, byte bitDepth)
+    {
+        if (bitDepth == 8)
+        {
+            return rowBytes[pixelIndex];
+        }
+
+        if (bitDepth == 16)
+        {
+            return BinaryPrimitives.ReadUInt16BigEndian(rowBytes.Slice(pixelIndex * 2, 2));
+        }
+
+        int bitOffset = pixelIndex * bitDepth;
+        int byteIdx = bitOffset >> 3;
+        int shift = 8 - bitDepth - (bitOffset & 7);
+        int mask = (1 << bitDepth) - 1;
+        return (ushort)((rowBytes[byteIdx] >> shift) & mask);
+    }
+
+    private static byte ScaleSampleToByte(ushort sample, byte bitDepth) => bitDepth switch
+    {
+        1 => sample == 0 ? (byte)0 : (byte)255,
+        2 => (byte)(sample * 85),
+        4 => (byte)(sample * 17),
+        8 => (byte)sample,
+        16 => (byte)(sample >> 8),
+        _ => (byte)sample
+    };
 
     /// <summary>
     /// Renders a single-line preview of <paramref name="text"/> directly from the cached atlas image and metrics.

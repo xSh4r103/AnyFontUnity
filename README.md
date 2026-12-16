@@ -1,7 +1,7 @@
 <div align="center">
   <img src="src/dotnet/AnyFontUnity.UI/Assets/anyfontunity-512.png" alt="AnyFontUnity Logo" width="112" />
   <h1>AnyFontUnity</h1>
-  <p><strong>Runtime font and image replacement tool for Unity PC games (Unity 5.5 to 6.3)</strong></p>
+  <p><strong>Runtime font and image replacement tool for Unity PC games (Unity 5.3 to 6.3)</strong></p>
 
   <p>
     <a href="https://github.com/xSh4r103/AnyFontUnity/releases">
@@ -57,7 +57,7 @@ Most Unity games ship with static TextMeshPro font atlases covering only ASCII o
 
 - **No permanent game edits.** Everything stays inside a single `AnyFontUnity/` folder and a proxy DLL next to the game executable. Click *Remove Patch* at any time to restore the folder back to original.
 - **Runtime image & UI sprite replacement (`Replace Images`):** Scans `Texture2D`, `Sprite`, `SpriteAtlas`, `NGUI UIAtlas`, and `StreamingAssets` bundles (`UnityFS` / Addressables), includes smart `Text / Buttons` and `Atlases` filters, exports/imports PNGs with full alpha transparency, auto-composites edited sub-sprites back into parent atlases, and swaps textures in GPU RAM on both Mono and IL2CPP (with a Win32 WIC `LoadRawTextureData` fallback).
-- Works on both **IL2CPP** and **Mono** (`mono.dll` legacy and `mono-2.0-bdwgc.dll`) in **x64** and **x86**, tested from Unity 5.5 through Unity 6.3 (`6000.x`).
+- Works on both **IL2CPP** and **Mono** (`mono.dll` legacy and `mono-2.0-bdwgc.dll`) in **x64** and **x86**, tested from Unity 5.3 through Unity 6.3 (`6000.x`).
 - Handles **TextMeshPro**, **Unity 6 TextCore / UI Toolkit**, **NGUI** (`UIFont` / `UILabel`), and **Legacy `UI.Text` / `TextMesh`**, including games that mix multiple text systems on the same screen.
 - Includes scale and line-height sliders, material preset cloning (keeps original outlines/shadows/glow), reverse fallback for controller button icons, and a built-in SDF atlas baker (`402` EN/VI/RU glyphs, up to `2048x2048`).
 - Ships with **dual-proxy deployment** (`winhttp.dll` or `version.dll`) to work around games where Windows compatibility shims block `version.dll`. Existing third-party DLLs like `winmm.dll` are left untouched.
@@ -70,7 +70,7 @@ Most Unity games ship with static TextMeshPro font atlases covering only ASCII o
 
 | Component | Support | Notes |
 | :--- | :--- | :--- |
-| Unity versions | `5.5` to `6.3` (`6000.x`) | Legacy, LTS (`2018`, `2020`, `2022`), and Unity 6 |
+| Unity versions | `5.3` to `6.3` (`6000.x`) | Legacy, LTS (`2018`, `2020`, `2022`), and Unity 6 |
 | Scripting backends | `Mono`, `MonoBleedingEdge`, `IL2CPP` | IL2CPP metadata `v24` to `v39+` |
 | CPU architectures | `x64`, `x86` | Native C++ cores compiled with `/MT` |
 | Text systems | `TextMeshPro`, `TextCore` / `UI Toolkit`, `UI.Text`, `TextMesh`, `NGUI` | Hybrid combinations supported |

@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <atomic>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -102,6 +103,7 @@ struct Il2CppApi {
     void* FindClass(void* domain, const std::vector<const char*>& namespaces, const char* className) const;
     void* FindMethod(void* klass, const char* methodName, int argCount) const;
     void* FindMethodBySignature(void* klass, const char* methodName, int argCount, const char* firstParamClassName) const;
+    void* FindMethodByParamTypes(void* klass, const char* methodName, std::initializer_list<const char*> paramClassNames) const;
     const char* GetParamClassName(void* method, uint32_t paramIndex) const;
     void* GetMethodReturnClass(void* method) const;
     bool IsInstanceOf(void* obj, void* targetClass) const;

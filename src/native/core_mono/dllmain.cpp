@@ -71,7 +71,9 @@ MonoSetterMethod_t oUiLabelSetBitmapFont = nullptr;
 MonoSetterMethod_t oUiLabelSetTrueTypeFont = nullptr;
 MonoStaticVoidMethod_t oCanvasSendWillRenderCanvases = nullptr;
 MonoVoidMethod_t oUiImageOnEnable = nullptr;
+MonoSetterMethod_t oUiImageSetSprite = nullptr;
 MonoVoidMethod_t oUiRawImageOnEnable = nullptr;
+MonoSetterMethod_t oUiRawImageSetTexture = nullptr;
 MonoVoidMethod_t oUiSpriteOnInit = nullptr;
 MonoVoidMethod_t oUiTextureOnInit = nullptr;
 MonoVoidMethod_t oUiPanelLateUpdate = nullptr;
@@ -360,8 +362,9 @@ void __cdecl hkUiLabelSetBitmapFont(void* __this, void* value) {
         g_inspector.OnNguiFont(value);
         if (g_nguiPatcher.IsEnabled()) {
             float scale = 1.0f;
-            if (g_nguiPatcher.PatchNguiFontIfNeeded(value, &scale)) {
-                g_nguiPatcher.CalibrateUiLabelOnce(__this, scale);
+            float lhScale = 1.0f;
+            if (g_nguiPatcher.PatchNguiFontIfNeeded(value, &scale, &lhScale)) {
+                g_nguiPatcher.CalibrateUiLabelOnce(__this, scale, lhScale);
             }
         }
     }
@@ -378,9 +381,10 @@ void __cdecl hkUiLabelSetTrueTypeFont(void* __this, void* value) {
     }
     if (g_nguiPatcher.IsEnabled() && value) {
         float scale = 1.0f;
-        if (void* replacement = g_nguiPatcher.ResolveReplacementForTrueTypeFont(value, &scale)) {
+        float lhScale = 1.0f;
+        if (void* replacement = g_nguiPatcher.ResolveReplacementForTrueTypeFont(value, &scale, &lhScale)) {
             if (oUiLabelSetTrueTypeFont) oUiLabelSetTrueTypeFont(__this, replacement);
-            g_nguiPatcher.CalibrateUiLabelOnce(__this, scale);
+            g_nguiPatcher.CalibrateUiLabelOnce(__this, scale, lhScale);
             return;
         }
     }
@@ -388,28 +392,54 @@ void __cdecl hkUiLabelSetTrueTypeFont(void* __this, void* value) {
 }
 
 void __cdecl hkCanvasSendWillRenderCanvases() {
-    if (oCanvasSendWillRenderCanvases) oCanvasSendWillRenderCanvases();
     if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    if (oCanvasSendWillRenderCanvases) oCanvasSendWillRenderCanvases();
 }
 
 void __cdecl hkUiImageOnEnable(void* __this) {
     if (oUiImageOnEnable) oUiImageOnEnable(__this);
-    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    if (!g_shuttingDown.load()) {
+        g_texturePatcher.PatchUiImageIfMatched(__this);
+        g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    }
+}
+
+void __cdecl hkUiImageSetSprite(void* __this, void* value) {
+    if (!g_shuttingDown.load() && value) {
+        g_texturePatcher.PatchSpriteTextureIfMatched(value);
+    }
+    if (oUiImageSetSprite) oUiImageSetSprite(__this, value);
 }
 
 void __cdecl hkUiRawImageOnEnable(void* __this) {
     if (oUiRawImageOnEnable) oUiRawImageOnEnable(__this);
-    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    if (!g_shuttingDown.load()) {
+        g_texturePatcher.PatchUiRawImageIfMatched(__this);
+        g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    }
+}
+
+void __cdecl hkUiRawImageSetTexture(void* __this, void* value) {
+    if (!g_shuttingDown.load() && value) {
+        g_texturePatcher.PatchTextureIfMatched(value);
+    }
+    if (oUiRawImageSetTexture) oUiRawImageSetTexture(__this, value);
 }
 
 void __cdecl hkUiSpriteOnInit(void* __this) {
     if (oUiSpriteOnInit) oUiSpriteOnInit(__this);
-    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    if (!g_shuttingDown.load()) {
+        g_texturePatcher.PatchNguiWidgetIfMatched(__this, false);
+        g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    }
 }
 
 void __cdecl hkUiTextureOnInit(void* __this) {
     if (oUiTextureOnInit) oUiTextureOnInit(__this);
-    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    if (!g_shuttingDown.load()) {
+        g_texturePatcher.PatchNguiWidgetIfMatched(__this, true);
+        g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    }
 }
 
 void __cdecl hkUiPanelLateUpdate(void* __this) {
@@ -594,7 +624,9 @@ void InstallMonoHooks(void* domain) {
     if (g_texturePatcher.IsEnabled()) {
         if (TryInstallMonoMethodHook("UnityEngine.Canvas.SendWillRenderCanvases", g_members.mCanvasSendWillRenderCanvases, &hkCanvasSendWillRenderCanvases, &oCanvasSendWillRenderCanvases, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("UnityEngine.UI.Image.OnEnable", g_members.mUiImageOnEnable, &hkUiImageOnEnable, &oUiImageOnEnable, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("UnityEngine.UI.Image.set_sprite", g_members.mUiImageSetSprite, &hkUiImageSetSprite, &oUiImageSetSprite, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("UnityEngine.UI.RawImage.OnEnable", g_members.mUiRawImageOnEnable, &hkUiRawImageOnEnable, &oUiRawImageOnEnable, hookedPtrs)) ++hookCount;
+        if (TryInstallMonoMethodHook("UnityEngine.UI.RawImage.set_texture", g_members.mUiRawImageSetTexture, &hkUiRawImageSetTexture, &oUiRawImageSetTexture, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("NGUI.UISprite.OnInit", g_members.mUiSpriteOnInit, &hkUiSpriteOnInit, &oUiSpriteOnInit, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("NGUI.UITexture.OnInit", g_members.mUiTextureOnInit, &hkUiTextureOnInit, &oUiTextureOnInit, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("NGUI.UIPanel.LateUpdate", g_members.mUiPanelLateUpdate, &hkUiPanelLateUpdate, &oUiPanelLateUpdate, hookedPtrs)) ++hookCount;
@@ -608,6 +640,91 @@ void InstallMonoHooks(void* domain) {
         ", TextCore=" + (g_textCorePatcher.IsEnabled() ? "ON" : "OFF") +
         ", NGUI=" + (g_nguiPatcher.IsEnabled() ? "ON" : "OFF") +
         ", Textures=" + (g_texturePatcher.IsEnabled() ? "ON" : "OFF") + ").");
+}
+
+DWORD WINAPI MonoAttachAndInstallThread(LPVOID lpParam) {
+    void* domain = lpParam;
+    if (!domain || g_shuttingDown.load()) {
+        return 0;
+    }
+
+    ScopedMonoThreadAttach attachGuard(&g_api, nullptr);
+    int attachAttempts = 0;
+    uint32_t lastSehCode = 0;
+    for (; attachAttempts < 20 && !g_shuttingDown.load(); ++attachAttempts) {
+        if (void* fresh = g_api.GetRootDomain()) {
+            domain = fresh;
+        }
+        uint32_t sehCode = 0;
+        if (void* thr = g_api.SafeThreadAttach(domain, &sehCode)) {
+            attachGuard.thread = thr;
+            break;
+        }
+        if (sehCode != 0) {
+            lastSehCode = sehCode;
+        }
+        Sleep(150);
+    }
+    if (!attachGuard.thread) {
+        std::string msg = "mono_thread_attach returned null after 20 attempts in post-init worker";
+        if (lastSehCode != 0) {
+            char hexBuf[32]{};
+            std::snprintf(hexBuf, sizeof(hexBuf), "0x%08X", lastSehCode);
+            msg += std::string(" (last SEH=") + hexBuf + ")";
+        }
+        msg += ".";
+        g_logger.Warn("CORE_MONO", msg);
+        return 0;
+    }
+    if (attachAttempts > 0) {
+        g_logger.Info("CORE_MONO", "mono_thread_attach succeeded after " + std::to_string(attachAttempts + 1) + " attempts.");
+    }
+
+    // Wait for core UnityEngine assembly (loaded once first managed assemblies begin initializing)
+    bool hasUnityObject = false;
+    for (int elapsed = 0; elapsed < 25000 && !g_shuttingDown.load(); elapsed += 100) {
+        if (g_api.FindClass({"UnityEngine"}, "Object") != nullptr) {
+            hasUnityObject = true;
+            break;
+        }
+        Sleep(100);
+    }
+
+    if (g_shuttingDown.load()) {
+        return 0;
+    }
+    if (!hasUnityObject) {
+        g_logger.Warn("CORE_MONO", "Timed out waiting for UnityEngine.Object in Mono domain; continuing with available images.");
+    } else {
+        // Allow lazy UnityEngine.UI / Unity.TextMeshPro / UnityEngine.TextCoreTextEngineModule assemblies to load
+        int elapsedAfterFirstTextAsm = -1;
+        for (int elapsed = 0; elapsed < 3000 && !g_shuttingDown.load(); elapsed += 100) {
+            bool hasTmp = (g_api.FindClass({"TMPro"}, "TMP_Text") != nullptr);
+            bool hasUiText = (g_api.FindClass({"UnityEngine.UI"}, "Text") != nullptr);
+            bool hasNgui = (g_api.FindClass({"", "NGUI"}, "UILabel") != nullptr);
+            if (hasTmp && hasUiText && hasNgui) {
+                break;
+            }
+            if (hasTmp || hasUiText || hasNgui) {
+                if (elapsedAfterFirstTextAsm < 0) {
+                    elapsedAfterFirstTextAsm = 0;
+                } else {
+                    elapsedAfterFirstTextAsm += 100;
+                }
+                if (elapsedAfterFirstTextAsm >= 400) {
+                    break;
+                }
+            }
+            Sleep(100);
+        }
+    }
+
+    if (g_shuttingDown.load()) {
+        return 0;
+    }
+
+    InstallMonoHooks(domain);
+    return 1;
 }
 
 DWORD WINAPI MonoInitThread(LPVOID /*lpParam*/) {
@@ -677,70 +794,41 @@ DWORD WINAPI MonoInitThread(LPVOID /*lpParam*/) {
         return 0;
     }
 
-    ScopedMonoThreadAttach attachGuard(&g_api, nullptr);
-    int attachAttempts = 0;
-    for (; attachAttempts < 60 && !g_shuttingDown.load(); ++attachAttempts) {
+    // Legacy mono.dll (Boehm GC 6.x) registers Win32 threads via mono.dll!DllMain(DLL_THREAD_ATTACH).
+    // Since MonoInitThread was created before mono.dll was loaded, spawn a fresh post-init worker
+    // thread after Mono/Boehm GC initialization so DllMain(DLL_THREAD_ATTACH) registers the thread.
+    bool installed = false;
+    for (int spawnAttempt = 0; spawnAttempt < 3 && !g_shuttingDown.load(); ++spawnAttempt) {
         if (void* fresh = g_api.GetRootDomain()) {
             domain = fresh;
         }
-        if (void* thr = g_api.SafeThreadAttach(domain)) {
-            attachGuard.thread = thr;
-            break;
-        }
-        Sleep(150);
-    }
-    if (!attachGuard.thread) {
-        g_logger.Error("CORE_MONO", "mono_thread_attach returned null or faulted after 60 attempts; aborting Mono initialization.");
-        return 0;
-    }
-    if (attachAttempts > 0) {
-        g_logger.Info("CORE_MONO", "mono_thread_attach succeeded after " + std::to_string(attachAttempts + 1) + " attempts.");
-    }
+        g_logger.Info(
+            "CORE_MONO",
+            "Spawning post-init Mono hook worker thread (runtime=" + monoDllName +
+            ", attempt=" + std::to_string(spawnAttempt + 1) + ").");
 
-    // Wait for core UnityEngine assembly (loaded once first managed assemblies begin initializing)
-    bool hasUnityObject = false;
-    for (int elapsed = 0; elapsed < 25000 && !g_shuttingDown.load(); elapsed += 100) {
-        if (g_api.FindClass({"UnityEngine"}, "Object") != nullptr) {
-            hasUnityObject = true;
-            break;
-        }
-        Sleep(100);
-    }
-
-    if (g_shuttingDown.load()) {
-        return 0;
-    }
-    if (!hasUnityObject) {
-        g_logger.Warn("CORE_MONO", "Timed out waiting for UnityEngine.Object in Mono domain; continuing with available images.");
-    } else {
-        // Allow lazy UnityEngine.UI / Unity.TextMeshPro / UnityEngine.TextCoreTextEngineModule assemblies to load
-        int elapsedAfterFirstTextAsm = -1;
-        for (int elapsed = 0; elapsed < 3000 && !g_shuttingDown.load(); elapsed += 100) {
-            bool hasTmp = (g_api.FindClass({"TMPro"}, "TMP_Text") != nullptr);
-            bool hasUiText = (g_api.FindClass({"UnityEngine.UI"}, "Text") != nullptr);
-            bool hasNgui = (g_api.FindClass({"", "NGUI"}, "UILabel") != nullptr);
-            if (hasTmp && hasUiText && hasNgui) {
+        HANDLE hWorker = CreateThread(nullptr, 0, MonoAttachAndInstallThread, domain, 0, nullptr);
+        if (hWorker) {
+            WaitForSingleObject(hWorker, INFINITE);
+            DWORD exitCode = 0;
+            GetExitCodeThread(hWorker, &exitCode);
+            CloseHandle(hWorker);
+            if (exitCode != 0) {
+                installed = true;
                 break;
             }
-            if (hasTmp || hasUiText || hasNgui) {
-                if (elapsedAfterFirstTextAsm < 0) {
-                    elapsedAfterFirstTextAsm = 0;
-                } else {
-                    elapsedAfterFirstTextAsm += 100;
-                }
-                if (elapsedAfterFirstTextAsm >= 400) {
-                    break;
-                }
+            if (spawnAttempt < 2 && !g_shuttingDown.load()) {
+                Sleep(500);
             }
-            Sleep(100);
+        } else {
+            installed = (MonoAttachAndInstallThread(domain) != 0);
+            break;
         }
     }
 
-    if (g_shuttingDown.load()) {
-        return 0;
+    if (!installed && !g_shuttingDown.load()) {
+        g_logger.Error("CORE_MONO", "mono_thread_attach failed across post-init worker threads; aborting Mono initialization.");
     }
-
-    InstallMonoHooks(domain);
     return 0;
 }
 

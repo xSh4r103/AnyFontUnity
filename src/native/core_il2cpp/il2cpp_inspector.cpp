@@ -196,21 +196,41 @@ void ResolveUnityMembers(const Il2CppApi& api, void* domain, ResolvedUnityMember
 
     out.klassTexture2D = api.FindClass(domain, {"UnityEngine"}, "Texture2D");
     if (out.klassTexture2D) {
-        out.mTex2DLoadImage2 = api.FindMethod(out.klassTexture2D, "LoadImage", 2);
-        out.mTex2DLoadImage1 = api.FindMethod(out.klassTexture2D, "LoadImage", 1);
-        out.mTex2DReinitialize4 = api.FindMethodBySignature(out.klassTexture2D, "Reinitialize", 4, "Int32");
+        out.mTex2DLoadImage2 = api.FindMethodByParamTypes(out.klassTexture2D, "LoadImage", {"Byte[]", "Boolean"});
+        if (!out.mTex2DLoadImage2) {
+            out.mTex2DLoadImage2 = api.FindMethodBySignature(out.klassTexture2D, "LoadImage", 2, "Byte[]");
+        }
+        out.mTex2DLoadImage1 = api.FindMethodByParamTypes(out.klassTexture2D, "LoadImage", {"Byte[]"});
+        if (!out.mTex2DLoadImage1) {
+            out.mTex2DLoadImage1 = api.FindMethodBySignature(out.klassTexture2D, "LoadImage", 1, "Byte[]");
+        }
+        out.mTex2DReinitialize4 = api.FindMethodByParamTypes(out.klassTexture2D, "Reinitialize", {"Int32", "Int32", nullptr, "Boolean"});
+        if (!out.mTex2DReinitialize4) {
+            out.mTex2DReinitialize4 = api.FindMethodByParamTypes(out.klassTexture2D, "Resize", {"Int32", "Int32", nullptr, "Boolean"});
+        }
+        if (!out.mTex2DReinitialize4) {
+            out.mTex2DReinitialize4 = api.FindMethodBySignature(out.klassTexture2D, "Reinitialize", 4, "Int32");
+        }
         if (!out.mTex2DReinitialize4) {
             out.mTex2DReinitialize4 = api.FindMethodBySignature(out.klassTexture2D, "Resize", 4, "Int32");
         }
+        out.mTex2DReinitialize2 = api.FindMethodByParamTypes(out.klassTexture2D, "Reinitialize", {"Int32", "Int32"});
+        if (!out.mTex2DReinitialize2) {
+            out.mTex2DReinitialize2 = api.FindMethodByParamTypes(out.klassTexture2D, "Resize", {"Int32", "Int32"});
+        }
         out.mTex2DLoadRawTextureData1 = api.FindMethodBySignature(out.klassTexture2D, "LoadRawTextureData", 1, "Byte[]");
+        out.mTex2DLoadRawTextureData2 = api.FindMethodByParamTypes(out.klassTexture2D, "LoadRawTextureData", {"IntPtr", "Int32"});
         out.mTex2DApply2 = api.FindMethod(out.klassTexture2D, "Apply", 2);
         out.mTex2DApply0 = api.FindMethod(out.klassTexture2D, "Apply", 0);
     }
 
     out.klassImageConversion = api.FindClass(domain, {"UnityEngine"}, "ImageConversion");
     if (out.klassImageConversion) {
-        out.mImageConvLoadImage3 = api.FindMethod(out.klassImageConversion, "LoadImage", 3);
-        out.mImageConvLoadImage2 = api.FindMethod(out.klassImageConversion, "LoadImage", 2);
+        out.mImageConvLoadImage3 = api.FindMethodByParamTypes(out.klassImageConversion, "LoadImage", {"Texture2D", "Byte[]", "Boolean"});
+        if (!out.mImageConvLoadImage3) {
+            out.mImageConvLoadImage3 = api.FindMethodBySignature(out.klassImageConversion, "LoadImage", 3, "Texture2D");
+        }
+        out.mImageConvLoadImage2 = api.FindMethodByParamTypes(out.klassImageConversion, "LoadImage", {"Texture2D", "Byte[]"});
     }
 
     out.klassResources = api.FindClass(domain, {"UnityEngine"}, "Resources");
@@ -221,6 +241,11 @@ void ResolveUnityMembers(const Il2CppApi& api, void* domain, ResolvedUnityMember
         }
     }
 
+    out.klassSprite = api.FindClass(domain, {"UnityEngine"}, "Sprite");
+    if (out.klassSprite) {
+        out.mSpriteGetTexture = api.FindMethod(out.klassSprite, "get_texture", 0);
+    }
+
     out.klassCanvas = api.FindClass(domain, {"UnityEngine"}, "Canvas");
     if (out.klassCanvas) {
         out.mCanvasSendWillRenderCanvases = api.FindMethod(out.klassCanvas, "SendWillRenderCanvases", 0);
@@ -229,21 +254,30 @@ void ResolveUnityMembers(const Il2CppApi& api, void* domain, ResolvedUnityMember
     out.klassUiImage = api.FindClass(domain, {"UnityEngine.UI"}, "Image");
     if (out.klassUiImage) {
         out.mUiImageOnEnable = api.FindMethod(out.klassUiImage, "OnEnable", 0);
+        out.mUiImageSetSprite = api.FindMethod(out.klassUiImage, "set_sprite", 1);
+        out.mUiImageGetMainTexture = api.FindMethod(out.klassUiImage, "get_mainTexture", 0);
     }
 
     out.klassUiRawImage = api.FindClass(domain, {"UnityEngine.UI"}, "RawImage");
     if (out.klassUiRawImage) {
         out.mUiRawImageOnEnable = api.FindMethod(out.klassUiRawImage, "OnEnable", 0);
+        out.mUiRawImageSetTexture = api.FindMethod(out.klassUiRawImage, "set_texture", 1);
+        out.mUiRawImageGetTexture = api.FindMethod(out.klassUiRawImage, "get_texture", 0);
+        if (!out.mUiRawImageGetTexture) {
+            out.mUiRawImageGetTexture = api.FindMethod(out.klassUiRawImage, "get_mainTexture", 0);
+        }
     }
 
     out.klassUiSprite = api.FindClass(domain, {"", "NGUI"}, "UISprite");
     if (out.klassUiSprite) {
         out.mUiSpriteOnInit = api.FindMethod(out.klassUiSprite, "OnInit", 0);
+        out.mUiSpriteGetMainTexture = api.FindMethod(out.klassUiSprite, "get_mainTexture", 0);
     }
 
     out.klassUiTexture = api.FindClass(domain, {"", "NGUI"}, "UITexture");
     if (out.klassUiTexture) {
         out.mUiTextureOnInit = api.FindMethod(out.klassUiTexture, "OnInit", 0);
+        out.mUiTextureGetMainTexture = api.FindMethod(out.klassUiTexture, "get_mainTexture", 0);
     }
 
     out.klassUiPanel = api.FindClass(domain, {"", "NGUI"}, "UIPanel");
@@ -284,6 +318,8 @@ void ResolveUnityMembers(const Il2CppApi& api, void* domain, ResolvedUnityMember
         out.mUiLabelSetTrueTypeFont = api.FindMethod(out.klassUiLabel, "set_trueTypeFont", 1);
         out.mUiLabelGetFontSize = api.FindMethod(out.klassUiLabel, "get_fontSize", 0);
         out.mUiLabelSetFontSize = api.FindMethod(out.klassUiLabel, "set_fontSize", 1);
+        out.mUiLabelGetSpacingY = api.FindMethod(out.klassUiLabel, "get_spacingY", 0);
+        out.mUiLabelSetSpacingY = api.FindMethod(out.klassUiLabel, "set_spacingY", 1);
         out.mUiLabelMarkAsChanged = api.FindMethod(out.klassUiLabel, "MarkAsChanged", 0);
     }
 

@@ -373,7 +373,8 @@
                                          Command="{Binding SetFilterCommand}" CommandParameter="Assigned"/>
                         </WrapPanel>
 
-                        <ListBox Grid.Row="2"
+                        <ListBox x:Name="LstTextures"
+                                 Grid.Row="2"
                                  Style="{StaticResource TextureListBoxStyle}"
                                  ItemsSource="{Binding FilteredEntries}"
                                  SelectedItem="{Binding SelectedEntry, Mode=TwoWay}">

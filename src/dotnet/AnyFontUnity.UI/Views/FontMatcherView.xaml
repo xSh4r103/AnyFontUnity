@@ -923,8 +923,8 @@
                                                TextTrimming="CharacterEllipsis"
                                                VerticalAlignment="Center"/>
                                     <Slider Grid.Column="1"
-                                            Minimum="0.70"
-                                            Maximum="1.60"
+                                            Minimum="0.40"
+                                            Maximum="2.00"
                                             TickFrequency="0.05"
                                             SmallChange="0.02"
                                             LargeChange="0.10"

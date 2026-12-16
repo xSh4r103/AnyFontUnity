@@ -135,6 +135,56 @@ int RunVirtualOsFontVfsTest() {
         return cleanup(20);
     }
 
+    // 3b. Verify ANSI enumeration & open path (CreateFileA / FindFirstFileA / GetFileAttributesA)
+    std::string virtualNameA = afu::WideToUtf8(virtualNameW);
+    std::string virtualFullPathA = "C:\\Windows\\Fonts\\" + virtualNameA;
+    bool foundInEnumA = false;
+    WIN32_FIND_DATAA fdA{};
+    HANDLE hFindA = FindFirstFileA("C:\\Windows\\Fonts\\*", &fdA);
+    if (hFindA == INVALID_HANDLE_VALUE) {
+        std::fprintf(stderr, "FindFirstFileA(C:\\Windows\\Fonts\\*) failed (err=%lu)\n", GetLastError());
+        return cleanup(22);
+    }
+    do {
+        if (_stricmp(fdA.cFileName, virtualNameA.c_str()) == 0) {
+            foundInEnumA = true;
+            break;
+        }
+    } while (FindNextFileA(hFindA, &fdA));
+    FindClose(hFindA);
+
+    if (!foundInEnumA) {
+        std::fprintf(stderr, "Virtual font was NOT yielded during FindFirstFileA enumeration\n");
+        return cleanup(23);
+    }
+
+    if (GetFileAttributesA(virtualFullPathA.c_str()) == INVALID_FILE_ATTRIBUTES) {
+        std::fprintf(stderr, "GetFileAttributesA on virtual font path failed\n");
+        return cleanup(24);
+    }
+
+    HANDLE hReadA = CreateFileA(
+        virtualFullPathA.c_str(),
+        GENERIC_READ,
+        FILE_SHARE_READ,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr);
+    if (hReadA == INVALID_HANDLE_VALUE) {
+        std::fprintf(stderr, "CreateFileA on virtual font path failed (err=%lu)\n", GetLastError());
+        return cleanup(25);
+    }
+
+    char readBufA[64]{};
+    DWORD bytesReadA = 0;
+    BOOL readOkA = ReadFile(hReadA, readBufA, kPayloadLen, &bytesReadA, nullptr);
+    CloseHandle(hReadA);
+    if (!readOkA || bytesReadA != kPayloadLen || std::memcmp(readBufA, kPayload, kPayloadLen) != 0) {
+        std::fprintf(stderr, "Virtual font CreateFileA payload byte mismatch\n");
+        return cleanup(26);
+    }
+
     // 4. Uninstall hooks and confirm nothing exists in C:\Windows\Fonts
     afu::UninstallVirtualOsFontHooks();
     DeleteFileW(tempFontPath.c_str());

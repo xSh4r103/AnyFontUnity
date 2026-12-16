@@ -118,7 +118,8 @@ public sealed class MainViewModel : ObservableObject
             OnSubpageActiveGameChanged,
             () => ActivePage = AppPage.Library,
             () => ActivePage = AppPage.Scanner,
-            _ => GameLibrary.RefreshLibrarySummary());
+            _ => GameLibrary.RefreshLibrarySummary(),
+            id => TextureReplacerVm?.TryCaptureCurrentTextureRules(id));
 
         TextureReplacerVm = new TextureReplacerViewModel(
             new TextureCacheStore(cacheStore.CacheRootDirectory),
@@ -130,7 +131,8 @@ public sealed class MainViewModel : ObservableObject
             () => GameLibrary.Games,
             OnSubpageActiveGameChanged,
             () => ActivePage = AppPage.Library,
-            _ => GameLibrary.RefreshLibrarySummary());
+            _ => GameLibrary.RefreshLibrarySummary(),
+            id => FontMatcherVm?.TryCaptureCurrentFontRules(id));
 
         FontScannerVm.SyncLibraryGames(GameLibrary.SelectedGame);
         FontMatcherVm.SyncLibraryGames(GameLibrary.SelectedGame);

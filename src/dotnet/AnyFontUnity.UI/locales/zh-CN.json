@@ -305,7 +305,7 @@
     "Matcher.NoOriginalVisualHint": "空动态字体或全局通用字体无原始字形表。",
     "Matcher.TuningHeader": "缩放与单字体规则",
     "Matcher.ScaleLabel": "字体缩放",
-    "Matcher.LineHeightLabel": "行高缩放",
+    "Matcher.LineHeightLabel": "行间距缩放",
     "Matcher.ResetMetrics": "重置 1.0x",
     "Matcher.ReverseFallback": "Reverse Fallback（保留原图标）",
     "Matcher.CloneMaterial": "复制原材质预设",

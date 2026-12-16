@@ -57,8 +57,11 @@ bool SafeDomainGetRaw(MonoApi::domain_get_t fn, void** outDomain) {
     }
 }
 
-bool SafeThreadAttachRaw(MonoApi::thread_attach_t fn, void* domain, void** outThread) {
+bool SafeThreadAttachRaw(MonoApi::thread_attach_t fn, void* domain, void** outThread, uint32_t* outSehCode) {
     *outThread = nullptr;
+    if (outSehCode) {
+        *outSehCode = 0;
+    }
     if (!fn || !domain) {
         return false;
     }
@@ -67,6 +70,9 @@ bool SafeThreadAttachRaw(MonoApi::thread_attach_t fn, void* domain, void** outTh
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         *outThread = nullptr;
+        if (outSehCode) {
+            *outSehCode = GetExceptionCode();
+        }
         return false;
     }
 }
@@ -526,9 +532,9 @@ void* MonoApi::GetRootDomain() const {
     return nullptr;
 }
 
-void* MonoApi::SafeThreadAttach(void* domain) const {
+void* MonoApi::SafeThreadAttach(void* domain, uint32_t* outSehCode) const {
     void* thread = nullptr;
-    if (SafeThreadAttachRaw(thread_attach, domain, &thread)) {
+    if (SafeThreadAttachRaw(thread_attach, domain, &thread, outSehCode)) {
         return thread;
     }
     return nullptr;
@@ -678,6 +684,50 @@ void* MonoApi::FindMethodBySignature(void* klass, const char* methodName, int ar
                 }
             }
             return method;
+        }
+        cur = class_get_parent ? class_get_parent(cur) : nullptr;
+    }
+    return nullptr;
+}
+
+void* MonoApi::FindMethodByParamTypes(void* klass, const char* methodName, std::initializer_list<const char*> paramClassNames) const {
+    int expectedCount = static_cast<int>(paramClassNames.size());
+    if (!klass || !methodName) {
+        return nullptr;
+    }
+    if (!class_get_methods || !method_get_name || !method_signature || !signature_get_param_count ||
+        !signature_get_params || !class_get_name) {
+        return nullptr;
+    }
+
+    void* cur = klass;
+    while (cur) {
+        void* iter = nullptr;
+        void* method = nullptr;
+        while ((method = class_get_methods(cur, &iter)) != nullptr) {
+            const char* mName = method_get_name(method);
+            if (!mName || std::strcmp(mName, methodName) != 0) {
+                continue;
+            }
+            void* sig = method_signature(method);
+            if (!sig || static_cast<int>(signature_get_param_count(sig)) != expectedCount) {
+                continue;
+            }
+            bool allMatch = true;
+            uint32_t idx = 0;
+            for (const char* expectedParam : paramClassNames) {
+                if (expectedParam) {
+                    const char* actualParam = GetParamClassName(method, idx);
+                    if (!actualParam || std::strcmp(actualParam, expectedParam) != 0) {
+                        allMatch = false;
+                        break;
+                    }
+                }
+                ++idx;
+            }
+            if (allMatch) {
+                return method;
+            }
         }
         cur = class_get_parent ? class_get_parent(cur) : nullptr;
     }
@@ -965,8 +1015,26 @@ void* MonoApi::CreateManagedByteArray(void* domain, const uint8_t* data, size_t 
     if (!arr) {
         return nullptr;
     }
-    if (length > 0 && !SafeCopyMonoArrayBytesRaw(array_addr_with_size, arr, data, length)) {
-        return nullptr;
+    if (length > 0) {
+        bool copied = false;
+        if (length <= 0x7FFFFFFFu) {
+            if (void* marshalClass = FindClass({"System.Runtime.InteropServices"}, "Marshal")) {
+                if (void* mCopy = FindMethodByParamTypes(marshalClass, "Copy", {"IntPtr", "Byte[]", "Int32", "Int32"})) {
+                    void* srcPtr = const_cast<uint8_t*>(data);
+                    int32_t startIdx = 0;
+                    int32_t lenI32 = static_cast<int32_t>(length);
+                    void* args[4] = {&srcPtr, arr, &startIdx, &lenI32};
+                    void* res = nullptr;
+                    void* exc = nullptr;
+                    if (SafeRuntimeInvoke(mCopy, nullptr, args, res, exc) && !exc) {
+                        copied = true;
+                    }
+                }
+            }
+        }
+        if (!copied && !SafeCopyMonoArrayBytesRaw(array_addr_with_size, arr, data, length)) {
+            return nullptr;
+        }
     }
     return arr;
 }

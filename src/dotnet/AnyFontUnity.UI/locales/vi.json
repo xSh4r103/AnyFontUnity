@@ -305,7 +305,7 @@
     "Matcher.NoOriginalVisualHint": "Font Dynamic rỗng hoặc Font Chung không có bảng ký tự gốc.",
     "Matcher.TuningHeader": "Tỷ lệ & Quy tắc từng Font",
     "Matcher.ScaleLabel": "Tỷ lệ Cỡ chữ (Scale)",
-    "Matcher.LineHeightLabel": "Tỷ lệ Giãn dòng",
+    "Matcher.LineHeightLabel": "Giãn dòng",
     "Matcher.ResetMetrics": "Đặt lại 1.0x",
     "Matcher.ReverseFallback": "Reverse Fallback (giữ icon gốc)",
     "Matcher.CloneMaterial": "Sao chép Material gốc",

@@ -231,5 +231,5 @@ public sealed class GameFontProfileStore
     }
 
     private static float ClampScale(float value) => Math.Clamp(value, 0.25f, 3.0f);
-    private static float ClampLineHeight(float value) => Math.Clamp(value, 0.5f, 2.5f);
+    private static float ClampLineHeight(float value) => Math.Clamp(value, 0.35f, 2.5f);
 }

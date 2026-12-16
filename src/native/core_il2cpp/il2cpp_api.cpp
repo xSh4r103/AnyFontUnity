@@ -416,6 +416,48 @@ void* Il2CppApi::FindMethodBySignature(void* klass, const char* methodName, int 
     return nullptr;
 }
 
+void* Il2CppApi::FindMethodByParamTypes(void* klass, const char* methodName, std::initializer_list<const char*> paramClassNames) const {
+    int expectedCount = static_cast<int>(paramClassNames.size());
+    if (!klass || !methodName) {
+        return nullptr;
+    }
+    if (!class_get_methods || !method_get_name || !method_get_param_count || !method_get_param || !class_get_name) {
+        return nullptr;
+    }
+
+    void* cur = klass;
+    while (cur) {
+        void* iter = nullptr;
+        void* method = nullptr;
+        while ((method = class_get_methods(cur, &iter)) != nullptr) {
+            const char* mName = method_get_name(method);
+            if (!mName || std::strcmp(mName, methodName) != 0) {
+                continue;
+            }
+            if (static_cast<int>(method_get_param_count(method)) != expectedCount) {
+                continue;
+            }
+            bool allMatch = true;
+            uint32_t idx = 0;
+            for (const char* expectedParam : paramClassNames) {
+                if (expectedParam) {
+                    const char* actualParam = GetParamClassName(method, idx);
+                    if (!actualParam || std::strcmp(actualParam, expectedParam) != 0) {
+                        allMatch = false;
+                        break;
+                    }
+                }
+                ++idx;
+            }
+            if (allMatch) {
+                return method;
+            }
+        }
+        cur = class_get_parent ? class_get_parent(cur) : nullptr;
+    }
+    return nullptr;
+}
+
 bool Il2CppApi::IsInstanceOf(void* obj, void* targetClass) const {
     return SafeIsInstanceOfRaw(object_get_class, class_is_subclass_of, class_get_parent, obj, targetClass);
 }

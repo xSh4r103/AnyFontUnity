@@ -44,7 +44,8 @@ public sealed record PatchDeploymentPreview(
     IReadOnlyList<string> PreservedThirdPartyDlls,
     int ActiveTextureMappingsCount = 0,
     IReadOnlyList<PlannedTextureDeploy>? PlannedTextureDeploys = null,
-    IReadOnlyList<string>? MissingSourceTextures = null);
+    IReadOnlyList<string>? MissingSourceTextures = null,
+    int PreservedExistingFontRulesCount = 0);
 
 public sealed record PatchDeploymentResult(
     bool Success,
@@ -359,6 +360,13 @@ public static class PatchDeploymentService
 
         bool hasAnyFonts = hasDefaultFont || activeMappings.Count > 0;
         bool hasAnyTextures = activeTextureRules.Count > 0;
+        int preservedFontRulesCount = 0;
+        if (!hasAnyFonts && hasAnyTextures &&
+            TryReadPreservedDeployedFonts(gameInfo, out DefaultFontConfig? preservedDefault, out List<FontMappingEntry> preservedMappings, out _))
+        {
+            preservedFontRulesCount = (preservedDefault is not null ? 1 : 0) + preservedMappings.Count;
+        }
+
         bool canDeploy = missingSources.Count == 0 && missingTextures.Count == 0 &&
                          ((hasAnyFonts && plannedCopies.Count > 0) || (hasAnyTextures && plannedTextures.Count > 0));
         string? blockingReason = missingSources.Count > 0
@@ -383,7 +391,8 @@ public static class PatchDeploymentService
             PreservedThirdPartyDlls: preservedThirdParty,
             ActiveTextureMappingsCount: activeTextureRules.Count,
             PlannedTextureDeploys: plannedTextures,
-            MissingSourceTextures: missingTextures);
+            MissingSourceTextures: missingTextures,
+            PreservedExistingFontRulesCount: preservedFontRulesCount);
     }
 
     public static PatchDeploymentResult DeployPatch(
@@ -481,9 +490,21 @@ public static class PatchDeploymentService
             CopyFileClearingReadOnly(srcCorePath, dstCorePath);
 
             // 3. Remove obsolete font files from previous patch runs, then copy planned fonts.
+            DefaultFontConfig? preservedDefault = null;
+            List<FontMappingEntry>? preservedMappings = null;
             var plannedNames = new HashSet<string>(
                 preview.PlannedFontCopies.Select(p => p.TargetFileName),
                 StringComparer.OrdinalIgnoreCase);
+
+            if (!preview.HasDefaultFont && preview.ActiveMappingsCount == 0 && preview.ActiveTextureMappingsCount > 0 &&
+                TryReadPreservedDeployedFonts(gameInfo, out preservedDefault, out List<FontMappingEntry> foundMappings, out HashSet<string> preservedFileNames))
+            {
+                preservedMappings = foundMappings;
+                foreach (string keepName in preservedFileNames)
+                {
+                    plannedNames.Add(keepName);
+                }
+            }
 
             foreach (string existingFont in Directory.EnumerateFiles(afuFontsDir, "*.*", SearchOption.TopDirectoryOnly))
             {
@@ -548,7 +569,18 @@ public static class PatchDeploymentService
                     string dstTexPath = Path.Combine(afuTexturesDir, texDeploy.TargetFileName);
                     if (texDeploy.SubSpriteRules.Count == 0 && texDeploy.WholeTextureSourcePath is not null)
                     {
-                        CopyFileClearingReadOnly(texDeploy.WholeTextureSourcePath, dstTexPath);
+                        byte[] rawFileBytes = File.ReadAllBytes(texDeploy.WholeTextureSourcePath);
+                        if (AtlasTextComposer.TryDecodeRgbaPng(rawFileBytes, out int normW, out int normH, out byte[] normRgba))
+                        {
+                            byte[] cleanPng = PngEncoder.EncodeRgba(normRgba, normW, normH, flipVertical: false);
+                            WriteFileClearingReadOnly(dstTexPath, cleanPng);
+                        }
+                        else
+                        {
+                            warnings.Add($"Could not normalize '{Path.GetFileName(texDeploy.WholeTextureSourcePath)}'; copying raw PNG bytes.");
+                            CopyFileClearingReadOnly(texDeploy.WholeTextureSourcePath, dstTexPath);
+                        }
+
                         copiedTextures++;
                         continue;
                     }
@@ -635,7 +667,14 @@ public static class PatchDeploymentService
             }
 
             // 4. Build, validate, and atomically write AnyFontUnity/config.json.
-            RuntimeConfig runtimeConfig = BuildRuntimeConfig(gameInfo, profile, preview, options, pathMap);
+            RuntimeConfig runtimeConfig = BuildRuntimeConfig(
+                gameInfo,
+                profile,
+                preview,
+                options,
+                pathMap,
+                preservedDefault,
+                preservedMappings);
             IReadOnlyList<string> validationErrors = ContractSerializer.ValidateConfig(runtimeConfig);
             if (validationErrors.Count > 0)
             {
@@ -686,7 +725,9 @@ public static class PatchDeploymentService
         GameFontProfile profile,
         PatchDeploymentPreview preview,
         PatchDeploymentOptions options,
-        Dictionary<string, string> relativePathByFullSource)
+        Dictionary<string, string> relativePathByFullSource,
+        DefaultFontConfig? preservedDefaultFont = null,
+        List<FontMappingEntry>? preservedFontMappings = null)
     {
         string defaultRelPath = ContractConstants.DefaultFontRelativePath;
         if (preview.HasDefaultFont)
@@ -722,7 +763,7 @@ public static class PatchDeploymentService
                 MatchMode = string.IsNullOrWhiteSpace(rule.MatchMode) ? ContractConstants.MatchModes.Normalized : rule.MatchMode,
                 FontFile = relPath,
                 Scale = Math.Clamp(rule.Scale > 0.05f ? rule.Scale : 1.0f, 0.25f, 3.0f),
-                LineHeightScale = Math.Clamp(rule.LineHeightScale > 0.1f ? rule.LineHeightScale : 1.0f, 0.5f, 2.5f),
+                LineHeightScale = Math.Clamp(rule.LineHeightScale > 0.1f ? rule.LineHeightScale : 1.0f, 0.35f, 2.5f),
                 ReverseFallback = rule.ReverseFallback,
                 CloneMaterialProperties = rule.CloneMaterialProperties,
                 Enabled = true
@@ -758,14 +799,18 @@ public static class PatchDeploymentService
                 TmpAtlasWidth = 1024,
                 TmpAtlasHeight = 1024
             },
-            DefaultFont = new DefaultFontConfig
-            {
-                Enabled = preview.HasDefaultFont,
-                FontFile = defaultRelPath,
-                Scale = Math.Clamp(profile.DefaultFont.Scale > 0.05f ? profile.DefaultFont.Scale : 1.0f, 0.25f, 3.0f),
-                LineHeightScale = Math.Clamp(profile.DefaultFont.LineHeightScale > 0.1f ? profile.DefaultFont.LineHeightScale : 1.0f, 0.5f, 2.5f)
-            },
-            FontMappings = mappings,
+            DefaultFont = (!preview.HasDefaultFont && preview.ActiveMappingsCount == 0 && preservedDefaultFont is not null)
+                ? preservedDefaultFont
+                : new DefaultFontConfig
+                {
+                    Enabled = preview.HasDefaultFont,
+                    FontFile = defaultRelPath,
+                    Scale = Math.Clamp(profile.DefaultFont.Scale > 0.05f ? profile.DefaultFont.Scale : 1.0f, 0.25f, 3.0f),
+                    LineHeightScale = Math.Clamp(profile.DefaultFont.LineHeightScale > 0.1f ? profile.DefaultFont.LineHeightScale : 1.0f, 0.35f, 2.5f)
+                },
+            FontMappings = (!preview.HasDefaultFont && preview.ActiveMappingsCount == 0 && preservedFontMappings is not null)
+                ? preservedFontMappings
+                : mappings,
             TextureMappings = (preview.PlannedTextureDeploys ?? [])
                 .Select(t => new TextureMappingEntry
                 {
@@ -777,6 +822,115 @@ public static class PatchDeploymentService
                 })
                 .ToList()
         };
+    }
+
+    private static bool TryReadPreservedDeployedFonts(
+        UnityGameInfo gameInfo,
+        out DefaultFontConfig? preservedDefault,
+        out List<FontMappingEntry> preservedMappings,
+        out HashSet<string> preservedFontFileNames)
+    {
+        preservedDefault = null;
+        preservedMappings = [];
+        var keptFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        preservedFontFileNames = keptFiles;
+
+        string existingConfigPath = Path.Combine(
+            gameInfo.GameDirectory,
+            ContractConstants.GameSubdirName,
+            ContractConstants.ConfigFileName);
+        if (!File.Exists(existingConfigPath))
+        {
+            return false;
+        }
+
+        RuntimeConfig existingConfig;
+        try
+        {
+            existingConfig = ContractSerializer.ReadConfig(existingConfigPath);
+        }
+        catch
+        {
+            return false;
+        }
+
+        string gameDirFull = Path.GetFullPath(gameInfo.GameDirectory);
+        string afuFontsDir = Path.GetFullPath(Path.Combine(gameDirFull, ContractConstants.GameSubdirName, ContractConstants.FontsSubdirName));
+
+        string? TryResolveExistingFontFile(string? relOrFullPath)
+        {
+            if (string.IsNullOrWhiteSpace(relOrFullPath))
+            {
+                return null;
+            }
+
+            try
+            {
+                string candidate = Path.IsPathRooted(relOrFullPath)
+                    ? Path.GetFullPath(relOrFullPath)
+                    : Path.GetFullPath(Path.Combine(gameDirFull, relOrFullPath.Replace('/', Path.DirectorySeparatorChar)));
+                return File.Exists(candidate) ? candidate : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        void TrackFontFile(string resolvedPath)
+        {
+            string? dir = Path.GetDirectoryName(resolvedPath);
+            if (dir is not null && string.Equals(Path.GetFullPath(dir), afuFontsDir, StringComparison.OrdinalIgnoreCase))
+            {
+                keptFiles.Add(Path.GetFileName(resolvedPath));
+            }
+        }
+
+        if (existingConfig.DefaultFont is { Enabled: true } prevDefault)
+        {
+            string? resolved = TryResolveExistingFontFile(prevDefault.FontFile);
+            if (resolved is not null)
+            {
+                preservedDefault = new DefaultFontConfig
+                {
+                    Enabled = true,
+                    FontFile = prevDefault.FontFile,
+                    Scale = prevDefault.Scale,
+                    LineHeightScale = prevDefault.LineHeightScale
+                };
+                TrackFontFile(resolved);
+            }
+        }
+
+        if (existingConfig.FontMappings is { Count: > 0 })
+        {
+            foreach (FontMappingEntry entry in existingConfig.FontMappings)
+            {
+                if (!entry.Enabled)
+                {
+                    continue;
+                }
+
+                string? resolved = TryResolveExistingFontFile(entry.FontFile);
+                if (resolved is not null)
+                {
+                    preservedMappings.Add(new FontMappingEntry
+                    {
+                        OriginalName = entry.OriginalName,
+                        MatchMode = entry.MatchMode,
+                        FontFile = entry.FontFile,
+                        Scale = entry.Scale,
+                        LineHeightScale = entry.LineHeightScale,
+                        ReverseFallback = entry.ReverseFallback,
+                        CloneMaterialProperties = entry.CloneMaterialProperties,
+                        Enabled = true
+                    });
+                    TrackFontFile(resolved);
+                }
+            }
+        }
+
+        return preservedDefault is not null || preservedMappings.Count > 0;
     }
 
     private static string[] GetCandidateOrder(string? preferredProxyStrategy)

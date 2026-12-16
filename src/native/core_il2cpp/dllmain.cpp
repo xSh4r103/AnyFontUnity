@@ -71,7 +71,9 @@ SetterMethod_t oUiLabelSetBitmapFont = nullptr;
 SetterMethod_t oUiLabelSetTrueTypeFont = nullptr;
 StaticVoidMethod_t oCanvasSendWillRenderCanvases = nullptr;
 VoidMethod_t oUiImageOnEnable = nullptr;
+SetterMethod_t oUiImageSetSprite = nullptr;
 VoidMethod_t oUiRawImageOnEnable = nullptr;
+SetterMethod_t oUiRawImageSetTexture = nullptr;
 VoidMethod_t oUiSpriteOnInit = nullptr;
 VoidMethod_t oUiTextureOnInit = nullptr;
 VoidMethod_t oUiPanelLateUpdate = nullptr;
@@ -327,8 +329,9 @@ void hkUiLabelSetBitmapFont(void* __this, void* value, void* method_info) {
         g_inspector.OnNguiFont(value);
         if (g_nguiPatcher.IsEnabled()) {
             float scale = 1.0f;
-            if (g_nguiPatcher.PatchNguiFontIfNeeded(value, &scale)) {
-                g_nguiPatcher.CalibrateUiLabelOnce(__this, scale);
+            float lhScale = 1.0f;
+            if (g_nguiPatcher.PatchNguiFontIfNeeded(value, &scale, &lhScale)) {
+                g_nguiPatcher.CalibrateUiLabelOnce(__this, scale, lhScale);
             }
         }
     }
@@ -345,9 +348,10 @@ void hkUiLabelSetTrueTypeFont(void* __this, void* value, void* method_info) {
     }
     if (g_nguiPatcher.IsEnabled() && value) {
         float scale = 1.0f;
-        if (void* replacement = g_nguiPatcher.ResolveReplacementForTrueTypeFont(value, &scale)) {
+        float lhScale = 1.0f;
+        if (void* replacement = g_nguiPatcher.ResolveReplacementForTrueTypeFont(value, &scale, &lhScale)) {
             if (oUiLabelSetTrueTypeFont) oUiLabelSetTrueTypeFont(__this, replacement, method_info);
-            g_nguiPatcher.CalibrateUiLabelOnce(__this, scale);
+            g_nguiPatcher.CalibrateUiLabelOnce(__this, scale, lhScale);
             return;
         }
     }
@@ -355,28 +359,54 @@ void hkUiLabelSetTrueTypeFont(void* __this, void* value, void* method_info) {
 }
 
 void hkCanvasSendWillRenderCanvases(void* method_info) {
-    if (oCanvasSendWillRenderCanvases) oCanvasSendWillRenderCanvases(method_info);
     if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    if (oCanvasSendWillRenderCanvases) oCanvasSendWillRenderCanvases(method_info);
 }
 
 void hkUiImageOnEnable(void* __this, void* method_info) {
     if (oUiImageOnEnable) oUiImageOnEnable(__this, method_info);
-    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    if (!g_shuttingDown.load()) {
+        g_texturePatcher.PatchUiImageIfMatched(__this);
+        g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    }
+}
+
+void hkUiImageSetSprite(void* __this, void* value, void* method_info) {
+    if (!g_shuttingDown.load() && value) {
+        g_texturePatcher.PatchSpriteTextureIfMatched(value);
+    }
+    if (oUiImageSetSprite) oUiImageSetSprite(__this, value, method_info);
 }
 
 void hkUiRawImageOnEnable(void* __this, void* method_info) {
     if (oUiRawImageOnEnable) oUiRawImageOnEnable(__this, method_info);
-    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    if (!g_shuttingDown.load()) {
+        g_texturePatcher.PatchUiRawImageIfMatched(__this);
+        g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    }
+}
+
+void hkUiRawImageSetTexture(void* __this, void* value, void* method_info) {
+    if (!g_shuttingDown.load() && value) {
+        g_texturePatcher.PatchTextureIfMatched(value);
+    }
+    if (oUiRawImageSetTexture) oUiRawImageSetTexture(__this, value, method_info);
 }
 
 void hkUiSpriteOnInit(void* __this, void* method_info) {
     if (oUiSpriteOnInit) oUiSpriteOnInit(__this, method_info);
-    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    if (!g_shuttingDown.load()) {
+        g_texturePatcher.PatchNguiWidgetIfMatched(__this, false);
+        g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    }
 }
 
 void hkUiTextureOnInit(void* __this, void* method_info) {
     if (oUiTextureOnInit) oUiTextureOnInit(__this, method_info);
-    if (!g_shuttingDown.load()) g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    if (!g_shuttingDown.load()) {
+        g_texturePatcher.PatchNguiWidgetIfMatched(__this, true);
+        g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
+    }
 }
 
 void hkUiPanelLateUpdate(void* __this, void* method_info) {
@@ -511,7 +541,9 @@ void InstallInspectorHooksOnDomain(void* domain, const char* triggerSource) {
     if (g_texturePatcher.IsEnabled()) {
         if (TryInstallMethodHook("UnityEngine.Canvas.SendWillRenderCanvases", g_members.mCanvasSendWillRenderCanvases, &hkCanvasSendWillRenderCanvases, &oCanvasSendWillRenderCanvases, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("UnityEngine.UI.Image.OnEnable", g_members.mUiImageOnEnable, &hkUiImageOnEnable, &oUiImageOnEnable, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("UnityEngine.UI.Image.set_sprite", g_members.mUiImageSetSprite, &hkUiImageSetSprite, &oUiImageSetSprite, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("UnityEngine.UI.RawImage.OnEnable", g_members.mUiRawImageOnEnable, &hkUiRawImageOnEnable, &oUiRawImageOnEnable, hookedPtrs)) ++hookCount;
+        if (TryInstallMethodHook("UnityEngine.UI.RawImage.set_texture", g_members.mUiRawImageSetTexture, &hkUiRawImageSetTexture, &oUiRawImageSetTexture, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("NGUI.UISprite.OnInit", g_members.mUiSpriteOnInit, &hkUiSpriteOnInit, &oUiSpriteOnInit, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("NGUI.UITexture.OnInit", g_members.mUiTextureOnInit, &hkUiTextureOnInit, &oUiTextureOnInit, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("NGUI.UIPanel.LateUpdate", g_members.mUiPanelLateUpdate, &hkUiPanelLateUpdate, &oUiPanelLateUpdate, hookedPtrs)) ++hookCount;

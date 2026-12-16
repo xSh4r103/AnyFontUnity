@@ -895,7 +895,11 @@ void* TryBakeLegacyTmp10FontAsset(
     bool imageLoaded = false;
     void* klassImgConv = api.FindClass({"UnityEngine"}, "ImageConversion");
     if (klassImgConv) {
-        if (void* mLoad3 = api.FindMethod(klassImgConv, "LoadImage", 3)) {
+        void* mLoad3 = api.FindMethodByParamTypes(klassImgConv, "LoadImage", {"Texture2D", "Byte[]", "Boolean"});
+        if (!mLoad3) {
+            mLoad3 = api.FindMethodBySignature(klassImgConv, "LoadImage", 3, "Texture2D");
+        }
+        if (mLoad3) {
             bool markNonReadable = false;
             void* args[3] = {tex, pngArray, &markNonReadable};
             void* res = nullptr;
@@ -906,7 +910,8 @@ void* TryBakeLegacyTmp10FontAsset(
             }
         }
         if (!imageLoaded) {
-            if (void* mLoad2 = api.FindMethod(klassImgConv, "LoadImage", 2)) {
+            void* mLoad2 = api.FindMethodByParamTypes(klassImgConv, "LoadImage", {"Texture2D", "Byte[]"});
+            if (mLoad2) {
                 void* args[2] = {tex, pngArray};
                 void* res = nullptr;
                 void* exc = nullptr;
@@ -918,7 +923,11 @@ void* TryBakeLegacyTmp10FontAsset(
         }
     }
     if (!imageLoaded) {
-        if (void* mTexLoad2 = api.FindMethod(klassTex2D, "LoadImage", 2)) {
+        void* mTexLoad2 = api.FindMethodByParamTypes(klassTex2D, "LoadImage", {"Byte[]", "Boolean"});
+        if (!mTexLoad2) {
+            mTexLoad2 = api.FindMethodBySignature(klassTex2D, "LoadImage", 2, "Byte[]");
+        }
+        if (mTexLoad2) {
             bool markNonReadable = false;
             void* args[2] = {pngArray, &markNonReadable};
             void* res = nullptr;
@@ -930,7 +939,11 @@ void* TryBakeLegacyTmp10FontAsset(
         }
     }
     if (!imageLoaded) {
-        if (void* mTexLoad1 = api.FindMethod(klassTex2D, "LoadImage", 1)) {
+        void* mTexLoad1 = api.FindMethodByParamTypes(klassTex2D, "LoadImage", {"Byte[]"});
+        if (!mTexLoad1) {
+            mTexLoad1 = api.FindMethodBySignature(klassTex2D, "LoadImage", 1, "Byte[]");
+        }
+        if (mTexLoad1) {
             void* args[1] = {pngArray};
             void* res = nullptr;
             void* exc = nullptr;
@@ -959,7 +972,7 @@ void* TryBakeLegacyTmp10FontAsset(
             api.ReadBoxedInt32(rH, texH);
         }
     }
-    if (texW <= 4 || texH <= 4) {
+    if (texW <= 8 || texH <= 8) {
         logger.Warn("FONT_FACTORY", "Tier-5 abort: Loaded Texture2D has invalid size.");
         return nullptr;
     }

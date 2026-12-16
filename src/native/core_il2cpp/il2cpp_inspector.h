@@ -122,7 +122,9 @@ struct ResolvedUnityMembers {
     void* mTex2DLoadImage2 = nullptr;
     void* mTex2DLoadImage1 = nullptr;
     void* mTex2DReinitialize4 = nullptr;
+    void* mTex2DReinitialize2 = nullptr;
     void* mTex2DLoadRawTextureData1 = nullptr;
+    void* mTex2DLoadRawTextureData2 = nullptr;
     void* mTex2DApply2 = nullptr;
     void* mTex2DApply0 = nullptr;
 
@@ -133,16 +135,25 @@ struct ResolvedUnityMembers {
     void* klassResources = nullptr;
     void* mResourcesFindObjectsOfTypeAll = nullptr;
 
+    void* klassSprite = nullptr;
+    void* mSpriteGetTexture = nullptr;
+
     void* klassCanvas = nullptr;
     void* mCanvasSendWillRenderCanvases = nullptr;
     void* klassUiImage = nullptr;
     void* mUiImageOnEnable = nullptr;
+    void* mUiImageSetSprite = nullptr;
+    void* mUiImageGetMainTexture = nullptr;
     void* klassUiRawImage = nullptr;
     void* mUiRawImageOnEnable = nullptr;
+    void* mUiRawImageSetTexture = nullptr;
+    void* mUiRawImageGetTexture = nullptr;
     void* klassUiSprite = nullptr;
     void* mUiSpriteOnInit = nullptr;
+    void* mUiSpriteGetMainTexture = nullptr;
     void* klassUiTexture = nullptr;
     void* mUiTextureOnInit = nullptr;
+    void* mUiTextureGetMainTexture = nullptr;
     void* klassUiPanel = nullptr;
     void* mUiPanelLateUpdate = nullptr;
 
@@ -169,6 +180,8 @@ struct ResolvedUnityMembers {
     void* mUiLabelSetTrueTypeFont = nullptr;
     void* mUiLabelGetFontSize = nullptr;
     void* mUiLabelSetFontSize = nullptr;
+    void* mUiLabelGetSpacingY = nullptr;
+    void* mUiLabelSetSpacingY = nullptr;
     void* mUiLabelMarkAsChanged = nullptr;
 };
 

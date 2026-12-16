@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -110,12 +111,13 @@ struct MonoApi {
     bool Resolve(HMODULE hMonoModule, std::string dllName, std::string& outMissingRequired);
 
     void* GetRootDomain() const;
-    void* SafeThreadAttach(void* domain) const;
+    void* SafeThreadAttach(void* domain, uint32_t* outSehCode = nullptr) const;
     void SafeThreadDetach(void* thread) const;
     std::vector<void*> CollectLoadedImages() const;
     void* FindClass(const std::vector<const char*>& namespaces, const char* className) const;
     void* FindMethod(void* klass, const char* methodName, int argCount) const;
     void* FindMethodBySignature(void* klass, const char* methodName, int argCount, const char* firstParamClassName) const;
+    void* FindMethodByParamTypes(void* klass, const char* methodName, std::initializer_list<const char*> paramClassNames) const;
     const char* GetParamClassName(void* method, uint32_t paramIndex) const;
     int GetMethodParamCount(void* method) const;
     void* GetMethodReturnClass(void* method) const;

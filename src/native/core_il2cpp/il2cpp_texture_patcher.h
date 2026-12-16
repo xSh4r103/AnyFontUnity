@@ -27,10 +27,22 @@ public:
 
     /// Must be called on the Unity main thread (inside a Unity lifecycle hook).
     void SweepLoadedTexturesIfNeeded(bool force = false);
+    void PatchTextureIfMatched(void* texObj);
+    void PatchSpriteTextureIfMatched(void* spriteObj);
+    void PatchUiImageIfMatched(void* imageObj);
+    void PatchUiRawImageIfMatched(void* rawImageObj);
+    void PatchNguiWidgetIfMatched(void* widgetObj, bool isUiTexture);
 
 private:
+    bool PatchSingleTextureInternal(void* domain, void* texObj);
     bool LoadPngBytesCached(const std::string& relImageFile, std::vector<uint8_t>& outBytes);
-    bool ReplaceTexturePixelsInPlace(void* domain, void* tex2dObj, const std::vector<uint8_t>& pngBytes, std::string& outMethod);
+    bool ReplaceTexturePixelsInPlace(
+        void* domain,
+        void* tex2dObj,
+        const std::vector<uint8_t>& pngBytes,
+        std::string& outMethod,
+        int32_t& outAfterW,
+        int32_t& outAfterH);
     int32_t ReadObjectInstanceId(void* obj) const;
     std::string ReadObjectName(void* obj) const;
     bool ReadTextureDimensions(void* texObj, int32_t& outW, int32_t& outH) const;

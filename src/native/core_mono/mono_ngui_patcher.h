@@ -5,6 +5,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "afu_contracts.h"
 #include "afu_logger.h"
@@ -30,9 +31,9 @@ public:
     bool IsOurFont(void* unityFontObj);
 
     void PatchUiLabel(void* uiLabel, const char* hookTag);
-    bool PatchNguiFontIfNeeded(void* nguiFontObj, float* outScale = nullptr);
-    void* ResolveReplacementForTrueTypeFont(void* origUnityFont, float* outScale = nullptr);
-    void CalibrateUiLabelOnce(void* uiLabel, float scale);
+    bool PatchNguiFontIfNeeded(void* nguiFontObj, float* outScale = nullptr, float* outLineHeightScale = nullptr);
+    void* ResolveReplacementForTrueTypeFont(void* origUnityFont, float* outScale = nullptr, float* outLineHeightScale = nullptr);
+    void CalibrateUiLabelOnce(void* uiLabel, float scale, float lineHeightScale);
 
     static bool IsInPatcherCallback();
 
@@ -40,6 +41,7 @@ private:
     struct ResolvedNguiRule {
         std::string fontFile;
         float scale = 1.0f;
+        float lineHeightScale = 1.0f;
         std::string sourceLabel;
     };
 
@@ -57,11 +59,11 @@ private:
 
     std::mutex mutex_;
     std::unordered_set<void*> ourCreatedFonts_;
-    std::unordered_map<void*, float> patchedUiFonts_;
+    std::unordered_map<void*, std::pair<float, float>> patchedUiFonts_;
     std::unordered_set<void*> skippedUiFonts_;
     std::unordered_map<std::wstring, void*> pathToUnityFont_;
     std::unordered_map<void*, void*> origUnityFontToReplacement_;
-    std::unordered_map<void*, float> origUnityFontToScale_;
+    std::unordered_map<void*, std::pair<float, float>> origUnityFontToScale_;
     std::unordered_set<void*> skippedUnityFonts_;
     std::unordered_set<void*> calibratedLabels_;
 };

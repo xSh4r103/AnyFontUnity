@@ -305,7 +305,7 @@
     "Matcher.NoOriginalVisualHint": "Пустой Dynamic или Общий шрифт без таблицы знаков.",
     "Matcher.TuningHeader": "Масштаб и правила шрифта",
     "Matcher.ScaleLabel": "Масштаб шрифта",
-    "Matcher.LineHeightLabel": "Высота строки",
+    "Matcher.LineHeightLabel": "Межстрочный интервал",
     "Matcher.ResetMetrics": "Сброс 1.0x",
     "Matcher.ReverseFallback": "Reverse Fallback (иконки)",
     "Matcher.CloneMaterial": "Копировать материал",

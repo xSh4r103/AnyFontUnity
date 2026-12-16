@@ -309,6 +309,7 @@ public sealed class FontMatcherViewModel : ObservableObject
     private readonly Action _navigateLibraryCallback;
     private readonly Action _navigateScannerCallback;
     private readonly Action<GameItemViewModel>? _onGamePatchStateChanged;
+    private readonly Func<string, List<TextureMatchRule>?>? _getUnsavedTextureRules;
 
     private readonly List<MatcherTargetFontItem> _allTargetFonts = [];
     private readonly List<LibraryFontRowViewModel> _allLibraryFonts = [];
@@ -380,7 +381,8 @@ public sealed class FontMatcherViewModel : ObservableObject
         Action<GameItemViewModel?> selectGameCallback,
         Action navigateLibraryCallback,
         Action navigateScannerCallback,
-        Action<GameItemViewModel>? onGamePatchStateChanged = null)
+        Action<GameItemViewModel>? onGamePatchStateChanged = null,
+        Func<string, List<TextureMatchRule>?>? getUnsavedTextureRules = null)
     {
         _cacheStore = cacheStore ?? throw new ArgumentNullException(nameof(cacheStore));
         _libraryService = libraryService ?? throw new ArgumentNullException(nameof(libraryService));
@@ -395,6 +397,7 @@ public sealed class FontMatcherViewModel : ObservableObject
         _navigateLibraryCallback = navigateLibraryCallback ?? throw new ArgumentNullException(nameof(navigateLibraryCallback));
         _navigateScannerCallback = navigateScannerCallback ?? throw new ArgumentNullException(nameof(navigateScannerCallback));
         _onGamePatchStateChanged = onGamePatchStateChanged;
+        _getUnsavedTextureRules = getUnsavedTextureRules;
 
         _previewLanguageCode = ResolveSampleLanguageCode(_loc.CurrentLanguageCode);
         _replacementPreviewText = GetLocalizedSample(_previewLanguageCode);
@@ -1331,9 +1334,50 @@ public sealed class FontMatcherViewModel : ObservableObject
         _toastService.ShowInfo(_loc.Format("Toast.AutoMatchScaleApplied", recScale, targetLineHeight));
     }
 
+    public (DefaultFontProfileRule DefaultFont, List<FontMatchRule> Mappings)? TryCaptureCurrentFontRules(string gameId)
+    {
+        if (ActiveGame is null ||
+            !string.Equals(ActiveGame.GameId, gameId, StringComparison.OrdinalIgnoreCase) ||
+            _allTargetFonts.Count == 0)
+        {
+            return null;
+        }
+
+        MatcherTargetFontItem? defaultTarget = _allTargetFonts.FirstOrDefault(t => t.IsDefaultFont);
+        var defaultFont = new DefaultFontProfileRule
+        {
+            Enabled = defaultTarget?.Enabled ?? true,
+            FontPath = defaultTarget?.AssignedFontPath ?? string.Empty,
+            FontDisplayName = defaultTarget?.AssignedFontDisplayName ?? string.Empty,
+            Scale = (float)(defaultTarget?.Scale ?? 1.0),
+            LineHeightScale = (float)(defaultTarget?.LineHeightScale ?? 1.0)
+        };
+
+        List<FontMatchRule> mappings = _allTargetFonts
+            .Where(t => !t.IsDefaultFont && t.HasAssignment)
+            .Select(t => new FontMatchRule
+            {
+                OriginalName = t.OriginalName,
+                NormalizedName = t.NormalizedName,
+                MatchMode = ContractConstants.MatchModes.Normalized,
+                FontPath = t.AssignedFontPath,
+                FontDisplayName = t.AssignedFontDisplayName,
+                Scale = (float)t.Scale,
+                LineHeightScale = (float)t.LineHeightScale,
+                ReverseFallback = t.ReverseFallback,
+                CloneMaterialProperties = t.CloneMaterialProperties,
+                Enabled = t.Enabled
+            })
+            .ToList();
+
+        return (defaultFont, mappings);
+    }
+
     private GameFontProfile BuildCurrentProfile(GameItemViewModel gameVm)
     {
-        List<TextureMatchRule> existingTextures = _profileStore.Load(gameVm.GameId)?.TextureMappings ?? [];
+        List<TextureMatchRule> existingTextures = _getUnsavedTextureRules?.Invoke(gameVm.GameId)
+                                                  ?? _profileStore.Load(gameVm.GameId)?.TextureMappings
+                                                  ?? [];
         MatcherTargetFontItem? defaultTarget = _allTargetFonts.FirstOrDefault(t => t.IsDefaultFont);
         return new GameFontProfile
         {

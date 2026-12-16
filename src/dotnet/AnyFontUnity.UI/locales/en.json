@@ -305,7 +305,7 @@
     "Matcher.NoOriginalVisualHint": "Empty Dynamic font or Catch-All Font without original glyph table.",
     "Matcher.TuningHeader": "Scale & Per-Font Rules",
     "Matcher.ScaleLabel": "Font Scale",
-    "Matcher.LineHeightLabel": "Line Height Scale",
+    "Matcher.LineHeightLabel": "Line Spacing",
     "Matcher.ResetMetrics": "Reset 1.0x",
     "Matcher.ReverseFallback": "Reverse Fallback (keep icons)",
     "Matcher.CloneMaterial": "Clone Original Material",

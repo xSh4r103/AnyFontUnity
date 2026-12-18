@@ -2,6 +2,7 @@
 #include "mono_font_factory.h"
 #include "afu_utf8.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -88,7 +89,10 @@ void MonoTmpPatcher::Initialize(
     ourCreatedFonts_.clear();
     ourCreatedMaterials_.clear();
     skippedOrigFonts_.clear();
+    prepopulatedFonts_.clear();
+    resourceSwappedFonts_.clear();
     origToReplacement_.clear();
+    resourceOrigToReplacement_.clear();
     fontCloneMaterialEnabled_.clear();
     clonedPresetMaterials_.clear();
     settingsPatched_.store(false);
@@ -161,6 +165,75 @@ void* MonoTmpPatcher::ReadFontBaseMaterial(void* fontAsset) const {
         matObj = api_->ReadObjectFieldPtr(fontAsset, "m_Material");
     }
     return matObj;
+}
+
+float MonoTmpPatcher::ReadFontAssetPointSize(void* fontAsset) const {
+    if (!api_ || !fontAsset || !api_->object_get_class || !api_->object_unbox) {
+        return 0.0f;
+    }
+    void* assetClass = api_->object_get_class(fontAsset);
+    if (!assetClass) {
+        return 0.0f;
+    }
+    void* mGetFace = api_->FindMethod(assetClass, "get_faceInfo", 0);
+    if (!mGetFace) {
+        return 0.0f;
+    }
+    void* boxedFace = nullptr;
+    void* exc = nullptr;
+    if (!api_->SafeRuntimeInvoke(mGetFace, fontAsset, nullptr, boxedFace, exc) || exc || !boxedFace) {
+        return 0.0f;
+    }
+    void* faceClass = api_->object_get_class(boxedFace);
+    void* unboxed = api_->object_unbox(boxedFace);
+    if (!faceClass || !unboxed) {
+        return 0.0f;
+    }
+    void* mGetPt = api_->FindMethod(faceClass, "get_pointSize", 0);
+    if (!mGetPt) {
+        return 0.0f;
+    }
+    float pointSize = 0.0f;
+    void* res = nullptr;
+    void* pExc = nullptr;
+    if (api_->SafeRuntimeInvoke(mGetPt, unboxed, nullptr, res, pExc) && !pExc && res) {
+        api_->ReadBoxedNumberAsFloat(res, pointSize);
+    }
+    return pointSize;
+}
+
+int32_t MonoTmpPatcher::ReadFontAssetGlyphCount(void* fontAsset) const {
+    if (!api_ || !fontAsset || !api_->object_get_class) {
+        return 0;
+    }
+    void* assetClass = api_->object_get_class(fontAsset);
+    if (!assetClass) {
+        return 0;
+    }
+    void* mTable = api_->FindMethod(assetClass, "get_glyphTable", 0);
+    if (!mTable) {
+        mTable = api_->FindMethod(assetClass, "get_characterTable", 0);
+    }
+    if (!mTable) {
+        return 0;
+    }
+    void* listObj = nullptr;
+    void* exc = nullptr;
+    if (!api_->SafeRuntimeInvoke(mTable, fontAsset, nullptr, listObj, exc) || exc || !listObj) {
+        return 0;
+    }
+    void* listClass = api_->object_get_class(listObj);
+    void* mCount = listClass ? api_->FindMethod(listClass, "get_Count", 0) : nullptr;
+    if (!mCount) {
+        return 0;
+    }
+    int32_t count = 0;
+    void* cntRes = nullptr;
+    void* cntExc = nullptr;
+    if (api_->SafeRuntimeInvoke(mCount, listObj, nullptr, cntRes, cntExc) && !cntExc && cntRes) {
+        api_->ReadBoxedInt32(cntRes, count);
+    }
+    return count;
 }
 
 bool MonoTmpPatcher::ResolveRuleForFontName(const std::string& origName, ResolvedFontRule& outRule) const {
@@ -778,7 +851,11 @@ void MonoTmpPatcher::CopySdfStyleProperties(void* srcMat, void* dstMat) const {
     }
 }
 
-void* MonoTmpPatcher::GetOrCreateReplacementForOrigFont(void* origFontAsset) {
+void* MonoTmpPatcher::GetOrCreateReplacementForOrigFont(
+    void* origFontAsset,
+    const afu::GlobalOptionsConfig* optsOverride,
+    bool forceDisableReverseFallback,
+    bool useResourceCache) {
     if (!enabled_ || !origFontAsset) {
         return nullptr;
     }
@@ -791,8 +868,9 @@ void* MonoTmpPatcher::GetOrCreateReplacementForOrigFont(void* origFontAsset) {
         if (skippedOrigFonts_.find(origFontAsset) != skippedOrigFonts_.end()) {
             return nullptr;
         }
-        auto it = origToReplacement_.find(origFontAsset);
-        if (it != origToReplacement_.end()) {
+        auto& cacheMap = useResourceCache ? resourceOrigToReplacement_ : origToReplacement_;
+        auto it = cacheMap.find(origFontAsset);
+        if (it != cacheMap.end()) {
             return it->second;
         }
     }
@@ -808,8 +886,9 @@ void* MonoTmpPatcher::GetOrCreateReplacementForOrigFont(void* origFontAsset) {
         return nullptr;
     }
 
+    const afu::GlobalOptionsConfig& effectiveOpts = optsOverride ? *optsOverride : config_->global_options;
     std::wstring resolvedPathW = afu::ResolvePathRelativeToBase(gameDirW_, rule.fontFile);
-    void* replacement = CreateDynamicTmpFontAsset(*api_, *members_, resolvedPathW, config_->global_options, *logger_, origFontAsset);
+    void* replacement = CreateDynamicTmpFontAsset(*api_, *members_, resolvedPathW, effectiveOpts, *logger_, origFontAsset);
     if (!replacement) {
         std::lock_guard<std::mutex> lock(mutex_);
         skippedOrigFonts_.insert(origFontAsset);
@@ -849,7 +928,8 @@ void* MonoTmpPatcher::GetOrCreateReplacementForOrigFont(void* origFontAsset) {
 
     ApplyScaleToFontAsset(replacement, rule.scale, rule.lineHeightScale);
 
-    if (rule.reverseFallback) {
+    bool attachFb = rule.reverseFallback && !forceDisableReverseFallback;
+    if (attachFb) {
         AttachReverseFallback(replacement, origFontAsset, origName);
     }
 
@@ -863,8 +943,12 @@ void* MonoTmpPatcher::GetOrCreateReplacementForOrigFont(void* origFontAsset) {
         if (newBaseMat) {
             ourCreatedMaterials_.insert(newBaseMat);
         }
-        origToReplacement_[origFontAsset] = replacement;
-        fontCloneMaterialEnabled_[origFontAsset] = rule.cloneMaterial;
+        if (useResourceCache) {
+            resourceOrigToReplacement_[origFontAsset] = replacement;
+        } else {
+            origToReplacement_[origFontAsset] = replacement;
+            fontCloneMaterialEnabled_[origFontAsset] = rule.cloneMaterial;
+        }
     }
 
     SyncFontWeightTable(replacement, origFontAsset, origName);
@@ -875,7 +959,8 @@ void* MonoTmpPatcher::GetOrCreateReplacementForOrigFont(void* origFontAsset) {
         logger_->Info(
             "PATCHER",
             "[SWAP CREATED] \"" + origName + "\" -> \"" + rule.fontFile + "\" (" + rule.sourceLabel +
-            ", scale=" + scaleBuf + ", reverseFallback=" + (rule.reverseFallback ? "true" : "false") + ")");
+            ", scale=" + scaleBuf + ", reverseFallback=" + (attachFb ? "true" : "false") +
+            (useResourceCache ? ", isolated=true)" : ")"));
     }
     return replacement;
 }
@@ -1371,6 +1456,176 @@ void* MonoTmpPatcher::ResolveReplacementForSetFont(void* incomingFont) {
         return nullptr;
     }
     return GetOrCreateReplacementForOrigFont(incomingFont);
+}
+
+void MonoTmpPatcher::PrepopulateFontAssetIfNeeded(void* replacementFont, const std::string& origName) {
+    if (!api_ || !replacementFont || !api_->object_get_class) {
+        return;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!prepopulatedFonts_.insert(replacementFont).second) {
+            return;
+        }
+    }
+
+    void* repClass = api_->object_get_class(replacementFont);
+    if (!repClass) {
+        return;
+    }
+
+    std::string charset = afu::BuildDefaultPrepopulateCharsetUtf8();
+    void* charsetStr = api_->NewStringUtf8(nullptr, charset);
+    if (!charsetStr) {
+        return;
+    }
+
+    void* mTryAdd2 = api_->FindMethodByParamTypes(repClass, "TryAddCharacters", {"String", "Boolean"});
+    void* mTryAdd3 = mTryAdd2 ? nullptr : api_->FindMethodByParamTypes(repClass, "TryAddCharacters", {"String", "String&", "Boolean"});
+    if (!mTryAdd2 && !mTryAdd3) {
+        mTryAdd3 = api_->FindMethod(repClass, "TryAddCharacters", 3);
+        if (mTryAdd3) {
+            const char* p0 = api_->GetParamClassName(mTryAdd3, 0);
+            if (!p0 || std::strcmp(p0, "String") != 0) {
+                mTryAdd3 = nullptr;
+            }
+        }
+    }
+    void* mTryAdd1 = (mTryAdd2 || mTryAdd3) ? nullptr : api_->FindMethodByParamTypes(repClass, "TryAddCharacters", {"String"});
+
+    void* tryRes = nullptr;
+    void* tryExc = nullptr;
+    bool includeFontFeatures = false;
+    if (mTryAdd2) {
+        void* args[2] = {charsetStr, &includeFontFeatures};
+        api_->SafeRuntimeInvoke(mTryAdd2, replacementFont, args, tryRes, tryExc);
+    } else if (mTryAdd3) {
+        void* missingChars = nullptr;
+        void* args[3] = {charsetStr, &missingChars, &includeFontFeatures};
+        api_->SafeRuntimeInvoke(mTryAdd3, replacementFont, args, tryRes, tryExc);
+    } else if (mTryAdd1) {
+        void* args[1] = {charsetStr};
+        api_->SafeRuntimeInvoke(mTryAdd1, replacementFont, args, tryRes, tryExc);
+    }
+
+    if (tryExc && logger_) {
+        logger_->Warn("PATCHER", "[RESOURCE PREPOP] TryAddCharacters failed for \"" + origName + "\": " + api_->FormatException(tryExc));
+    }
+
+    if (void* mGetCharLookup = api_->FindMethod(repClass, "get_characterLookupTable", 0)) {
+        void* lut = nullptr;
+        void* lutExc = nullptr;
+        api_->SafeRuntimeInvoke(mGetCharLookup, replacementFont, nullptr, lut, lutExc);
+    }
+
+    int32_t afterGlyphs = ReadFontAssetGlyphCount(replacementFont);
+    int32_t atlasPages = 1;
+    if (void* mGetAtlases = api_->FindMethod(repClass, "get_atlasTextures", 0)) {
+        void* arrObj = nullptr;
+        void* aExc = nullptr;
+        if (api_->SafeRuntimeInvoke(mGetAtlases, replacementFont, nullptr, arrObj, aExc) && !aExc && arrObj) {
+            std::vector<void*> pages;
+            if (api_->ReadManagedObjectArray(arrObj, pages)) {
+                atlasPages = static_cast<int32_t>(pages.size());
+            } else if (void* arrClass = api_->object_get_class(arrObj)) {
+                if (void* mLen = api_->FindMethod(arrClass, "get_Length", 0)) {
+                    void* lr = nullptr;
+                    void* le = nullptr;
+                    if (api_->SafeRuntimeInvoke(mLen, arrObj, nullptr, lr, le) && !le && lr) {
+                        api_->ReadBoxedInt32(lr, atlasPages);
+                    }
+                }
+            }
+        }
+    }
+
+    if (logger_) {
+        logger_->Info(
+            "PATCHER",
+            "[RESOURCE PREPOP] \"" + origName + "\" glyphs=" + std::to_string(afterGlyphs) +
+            " atlasPages=" + std::to_string(atlasPages));
+    }
+}
+
+void* MonoTmpPatcher::ResolveReplacementForResourceLoad(void* loadedFontAsset) {
+    if (!enabled_ || !loadedFontAsset || t_inTmpPatcher || IsOurFont(loadedFontAsset) || IsSkippedFont(loadedFontAsset)) {
+        return nullptr;
+    }
+
+    ScopedPatcherGuard guard;
+
+    std::string origName = ReadObjectName(loadedFontAsset);
+    ResolvedFontRule rule;
+    if (!ResolveRuleForFontName(origName, rule)) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        skippedOrigFonts_.insert(loadedFontAsset);
+        return nullptr;
+    }
+
+    int32_t origGlyphs = ReadFontAssetGlyphCount(loadedFontAsset);
+    float origPt = ReadFontAssetPointSize(loadedFontAsset);
+
+    bool isolated = (origGlyphs >= 32);
+    bool alreadyMapped = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto& cacheMap = isolated ? resourceOrigToReplacement_ : origToReplacement_;
+        alreadyMapped = (cacheMap.find(loadedFontAsset) != cacheMap.end());
+    }
+
+    void* replacement = nullptr;
+    int32_t usedSamplingSize = config_->global_options.tmp_sampling_size;
+    int32_t usedAtlasSize = config_->global_options.tmp_atlas_width;
+
+    if (isolated && !alreadyMapped) {
+        afu::GlobalOptionsConfig resOpts = config_->global_options;
+        if (origPt > 0.0f) {
+            int32_t scaledPt = static_cast<int32_t>(std::lround(origPt * rule.scale));
+            resOpts.tmp_sampling_size = std::clamp(scaledPt, 16, 128);
+        }
+        int32_t minAtlas = (resOpts.tmp_sampling_size > 80) ? 4096 : 2048;
+        resOpts.tmp_atlas_width = std::max(resOpts.tmp_atlas_width, minAtlas);
+        resOpts.tmp_atlas_height = std::max(resOpts.tmp_atlas_height, minAtlas);
+        resOpts.tmp_padding = std::max(resOpts.tmp_padding, 5);
+        usedSamplingSize = resOpts.tmp_sampling_size;
+        usedAtlasSize = resOpts.tmp_atlas_width;
+        replacement = GetOrCreateReplacementForOrigFont(loadedFontAsset, &resOpts, true, true);
+    } else {
+        replacement = GetOrCreateReplacementForOrigFont(loadedFontAsset, nullptr, isolated, isolated);
+    }
+
+    if (!replacement) {
+        return nullptr;
+    }
+
+    if (isolated) {
+        PrepopulateFontAssetIfNeeded(replacement, origName);
+    }
+
+    bool shouldLogSwap = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        shouldLogSwap = resourceSwappedFonts_.insert(loadedFontAsset).second;
+    }
+    if (shouldLogSwap && logger_) {
+        char buf[288]{};
+        std::snprintf(
+            buf,
+            sizeof(buf),
+            "[RESOURCE SWAP] \"%s\" -> replacement=0x%p (origGlyphs=%d, origPt=%.1f, sampling=%d, atlas=%dx%d, isolated=%s)",
+            origName.c_str(),
+            replacement,
+            origGlyphs,
+            origPt,
+            usedSamplingSize,
+            usedAtlasSize,
+            usedAtlasSize,
+            isolated ? "true" : "false");
+        logger_->Info("PATCHER", buf);
+    }
+
+    return replacement;
 }
 
 void* MonoTmpPatcher::ResolveReplacementMaterialForText(void* textComponent, void* incomingMaterial) {

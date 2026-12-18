@@ -1,6 +1,8 @@
 #include "afu_utf8.h"
 
 #include <windows.h>
+#include <cstdint>
+#include <unordered_set>
 
 namespace afu {
 
@@ -128,6 +130,76 @@ bool EnsureDirectoryTree(const std::wstring& dirPath) {
     }
 
     return true;
+}
+
+namespace {
+
+void AppendUtf8Codepoint(std::string& out, uint32_t cp, std::unordered_set<uint32_t>& seen) {
+    if (!seen.insert(cp).second) {
+        return;
+    }
+    if (cp <= 0x7Fu) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp <= 0x7FFu) {
+        out.push_back(static_cast<char>(0xC0u | ((cp >> 6) & 0x1Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp <= 0xFFFFu) {
+        out.push_back(static_cast<char>(0xE0u | ((cp >> 12) & 0x0Fu)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    } else if (cp <= 0x10FFFFu) {
+        out.push_back(static_cast<char>(0xF0u | ((cp >> 18) & 0x07u)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+        out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+    }
+}
+
+void AppendUtf8Range(std::string& out, uint32_t startCp, uint32_t endCp, std::unordered_set<uint32_t>& seen) {
+    for (uint32_t cp = startCp; cp <= endCp; ++cp) {
+        AppendUtf8Codepoint(out, cp, seen);
+    }
+}
+
+} // namespace
+
+std::string BuildDefaultPrepopulateCharsetUtf8() {
+    std::string out;
+    out.reserve(1024);
+    std::unordered_set<uint32_t> seen;
+    seen.reserve(512);
+
+    // 1. Printable ASCII
+    AppendUtf8Range(out, 0x0020u, 0x007Eu, seen);
+
+    // 2. Cyrillic + Ukrainian Ґ/ґ
+    AppendUtf8Range(out, 0x0400u, 0x045Fu, seen);
+    AppendUtf8Codepoint(out, 0x0490u, seen);
+    AppendUtf8Codepoint(out, 0x0491u, seen);
+
+    // 3. Common typographic punctuation
+    static constexpr uint32_t kPunctuation[] = {
+        0x2013u, 0x2014u, 0x2018u, 0x2019u, 0x201Au, 0x201Cu, 0x201Du, 0x201Eu,
+        0x2022u, 0x2026u, 0x2030u, 0x2039u, 0x203Au, 0x20ACu, 0x2116u, 0x2122u
+    };
+    for (uint32_t cp : kPunctuation) {
+        AppendUtf8Codepoint(out, cp, seen);
+    }
+
+    // 4. Vietnamese extensions (above Latin-1)
+    static constexpr uint32_t kVietnameseExt[] = {
+        0x0102u, 0x0103u, 0x0110u, 0x0111u, 0x0128u, 0x0129u,
+        0x0168u, 0x0169u, 0x01A0u, 0x01A1u, 0x01AFu, 0x01B0u
+    };
+    for (uint32_t cp : kVietnameseExt) {
+        AppendUtf8Codepoint(out, cp, seen);
+    }
+    AppendUtf8Range(out, 0x1EA0u, 0x1EF9u, seen);
+
+    // 5. Latin-1 Supplement
+    AppendUtf8Range(out, 0x00A0u, 0x00FFu, seen);
+
+    return out;
 }
 
 } // namespace afu

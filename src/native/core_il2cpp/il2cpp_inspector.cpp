@@ -239,6 +239,10 @@ void ResolveUnityMembers(const Il2CppApi& api, void* domain, ResolvedUnityMember
         if (!out.mResourcesFindObjectsOfTypeAll) {
             out.mResourcesFindObjectsOfTypeAll = api.FindMethod(out.klassResources, "FindObjectsOfTypeAll", 1);
         }
+        out.mResourcesLoad2 = api.FindMethodByParamTypes(out.klassResources, "Load", {"String", "Type"});
+        if (!out.mResourcesLoad2) {
+            out.mResourcesLoad1 = api.FindMethodByParamTypes(out.klassResources, "Load", {"String"});
+        }
     }
 
     out.klassSprite = api.FindClass(domain, {"UnityEngine"}, "Sprite");

@@ -259,6 +259,10 @@ void ResolveMonoUnityMembers(const MonoApi& api, ResolvedMonoUnityMembers& out, 
         if (!out.mResourcesFindObjectsOfTypeAll) {
             out.mResourcesFindObjectsOfTypeAll = api.FindMethod(out.klassResources, "FindObjectsOfTypeAll", 1);
         }
+        out.mResourcesLoad2 = api.FindMethodByParamTypes(out.klassResources, "Load", {"String", "Type"});
+        if (!out.mResourcesLoad2) {
+            out.mResourcesLoad1 = api.FindMethodByParamTypes(out.klassResources, "Load", {"String"});
+        }
     }
 
     out.klassSprite = api.FindClass({"UnityEngine"}, "Sprite");

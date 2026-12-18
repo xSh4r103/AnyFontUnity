@@ -25,6 +25,7 @@ using StaticVoidMethod_t = void (*)(void* method_info);
 using Arg1VoidMethod_t = void (*)(void* __this, void* arg0, void* method_info);
 using SetterMethod_t = void (*)(void* __this, void* value, void* method_info);
 using StaticFn1Ret_t = void* (*)(void* arg0, void* method_info);
+using StaticFn2Ret_t = void* (*)(void* arg0, void* arg1, void* method_info);
 using UiLabelProcessText_t = void (*)(void* __this, uint8_t legacyMode, uint8_t full, void* method_info);
 using Il2CppInit_t = int (*)(const char* domain_name);
 using Il2CppInitUtf16_t = int (*)(const wchar_t* domain_name);
@@ -60,6 +61,8 @@ SetterMethod_t oTmpSetFontMaterial = nullptr;
 VoidMethod_t oTmpFontReadDef = nullptr;
 VoidMethod_t oTextCoreFontReadDef = nullptr;
 StaticFn1Ret_t oUitkGetFontAsset = nullptr;
+StaticFn2Ret_t oResourcesLoad2 = nullptr;
+StaticFn1Ret_t oResourcesLoad1 = nullptr;
 VoidMethod_t oUiTextOnEnable = nullptr;
 Arg1VoidMethod_t oUiTextOnPopulateMesh = nullptr;
 SetterMethod_t oUiTextSetFont = nullptr;
@@ -225,6 +228,48 @@ void* hkUitkGetFontAsset(void* visualElement, void* method_info) {
         }
     }
     return origFont;
+}
+
+thread_local bool t_inResourcesLoad = false;
+
+struct ScopedResourcesLoadGuard {
+    bool entered = false;
+    ScopedResourcesLoadGuard() {
+        if (!t_inResourcesLoad) {
+            t_inResourcesLoad = true;
+            entered = true;
+        }
+    }
+    ~ScopedResourcesLoadGuard() {
+        if (entered) {
+            t_inResourcesLoad = false;
+        }
+    }
+};
+
+void* MaybeSwapResourceLoadedTmpFont(void* obj) {
+    if (!obj || t_inResourcesLoad || g_shuttingDown.load() ||
+        !g_tmpPatcher.IsEnabled() || !g_members.klassTmpFontAsset ||
+        afu::il2cpp::Il2CppTmpPatcher::IsInPatcherCallback()) {
+        return obj;
+    }
+    if (!g_api.IsInstanceOf(obj, g_members.klassTmpFontAsset) || g_tmpPatcher.IsOurFont(obj)) {
+        return obj;
+    }
+    ScopedResourcesLoadGuard guard;
+    g_inspector.OnTmpFontAsset(obj, "tmp");
+    void* rep = g_tmpPatcher.ResolveReplacementForResourceLoad(obj);
+    return rep ? rep : obj;
+}
+
+void* hkResourcesLoad2(void* path, void* systemType, void* method_info) {
+    void* obj = oResourcesLoad2 ? oResourcesLoad2(path, systemType, method_info) : nullptr;
+    return MaybeSwapResourceLoadedTmpFont(obj);
+}
+
+void* hkResourcesLoad1(void* path, void* method_info) {
+    void* obj = oResourcesLoad1 ? oResourcesLoad1(path, method_info) : nullptr;
+    return MaybeSwapResourceLoadedTmpFont(obj);
 }
 
 void HandleLegacyUiTextLifecycle(void* __this) {
@@ -519,6 +564,11 @@ void InstallInspectorHooksOnDomain(void* domain, const char* triggerSource) {
         if (TryInstallMethodHook("TMP_Text.set_fontSharedMaterial", g_members.mTmpTextSetSharedMaterial, &hkTmpSetSharedMaterial, &oTmpSetSharedMaterial, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("TMP_Text.set_fontMaterial", g_members.mTmpTextSetFontMaterial, &hkTmpSetFontMaterial, &oTmpSetFontMaterial, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("TMP_FontAsset.ReadFontAssetDefinition", g_members.mTmpFontReadDef, &hkTmpFontReadDef, &oTmpFontReadDef, hookedPtrs)) ++hookCount;
+        if (g_members.mResourcesLoad2) {
+            if (TryInstallMethodHook("UnityEngine.Resources.Load(String,Type)", g_members.mResourcesLoad2, &hkResourcesLoad2, &oResourcesLoad2, hookedPtrs)) ++hookCount;
+        } else if (g_members.mResourcesLoad1) {
+            if (TryInstallMethodHook("UnityEngine.Resources.Load(String)", g_members.mResourcesLoad1, &hkResourcesLoad1, &oResourcesLoad1, hookedPtrs)) ++hookCount;
+        }
     }
 
     if (g_config.global_options.enable_textcore) {

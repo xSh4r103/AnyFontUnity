@@ -25,6 +25,7 @@ using MonoStaticVoidMethod_t = void (__cdecl*)();
 using MonoSetterMethod_t = void (__cdecl*)(void* __this, void* value);
 using MonoUiLabelProcessText_t = void (__cdecl*)(void* __this, uint8_t legacyMode, uint8_t full);
 using MonoStaticFn1Ret_t = void* (__cdecl*)(void* arg0);
+using MonoStaticFn2Ret_t = void* (__cdecl*)(void* arg0, void* arg1);
 using MonoJitInit_t = void* (__cdecl*)(const char* file);
 using MonoJitInitVersion_t = void* (__cdecl*)(const char* root_domain_name, const char* runtime_version);
 
@@ -60,6 +61,8 @@ MonoSetterMethod_t oTmpSetFontMaterial = nullptr;
 MonoVoidMethod_t oTmpFontReadDef = nullptr;
 MonoVoidMethod_t oTextCoreFontReadDef = nullptr;
 MonoStaticFn1Ret_t oUitkGetFontAsset = nullptr;
+MonoStaticFn2Ret_t oResourcesLoad2 = nullptr;
+MonoStaticFn1Ret_t oResourcesLoad1 = nullptr;
 MonoVoidMethod_t oUiTextOnEnable = nullptr;
 MonoSetterMethod_t oUiTextOnPopulateMesh = nullptr;
 MonoSetterMethod_t oUiTextSetFont = nullptr;
@@ -254,6 +257,48 @@ void* __cdecl hkUitkGetFontAsset(void* visualElement) {
         }
     }
     return origFont;
+}
+
+thread_local bool t_inResourcesLoad = false;
+
+struct ScopedResourcesLoadGuard {
+    bool entered = false;
+    ScopedResourcesLoadGuard() {
+        if (!t_inResourcesLoad) {
+            t_inResourcesLoad = true;
+            entered = true;
+        }
+    }
+    ~ScopedResourcesLoadGuard() {
+        if (entered) {
+            t_inResourcesLoad = false;
+        }
+    }
+};
+
+void* MaybeSwapResourceLoadedTmpFont(void* obj) {
+    if (!obj || t_inResourcesLoad || g_shuttingDown.load() ||
+        !g_tmpPatcher.IsEnabled() || !g_members.klassTmpFontAsset ||
+        afu::mono::MonoTmpPatcher::IsInPatcherCallback()) {
+        return obj;
+    }
+    if (!g_api.IsInstanceOf(obj, g_members.klassTmpFontAsset) || g_tmpPatcher.IsOurFont(obj)) {
+        return obj;
+    }
+    ScopedResourcesLoadGuard guard;
+    g_inspector.OnTmpFontAsset(obj, "tmp");
+    void* rep = g_tmpPatcher.ResolveReplacementForResourceLoad(obj);
+    return rep ? rep : obj;
+}
+
+void* __cdecl hkResourcesLoad2(void* path, void* systemType) {
+    void* obj = oResourcesLoad2 ? oResourcesLoad2(path, systemType) : nullptr;
+    return MaybeSwapResourceLoadedTmpFont(obj);
+}
+
+void* __cdecl hkResourcesLoad1(void* path) {
+    void* obj = oResourcesLoad1 ? oResourcesLoad1(path) : nullptr;
+    return MaybeSwapResourceLoadedTmpFont(obj);
 }
 
 void HandleLegacyUiTextLifecycle(void* __this) {
@@ -602,6 +647,11 @@ void InstallMonoHooks(void* domain) {
         if (TryInstallMonoMethodHook("TMP_Text.set_fontSharedMaterial", g_members.mTmpTextSetSharedMaterial, &hkTmpSetSharedMaterial, &oTmpSetSharedMaterial, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("TMP_Text.set_fontMaterial", g_members.mTmpTextSetFontMaterial, &hkTmpSetFontMaterial, &oTmpSetFontMaterial, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("TMP_FontAsset.ReadFontAssetDefinition", g_members.mTmpFontReadDef, &hkTmpFontReadDef, &oTmpFontReadDef, hookedPtrs)) ++hookCount;
+        if (g_members.mResourcesLoad2) {
+            if (TryInstallMonoMethodHook("UnityEngine.Resources.Load(String,Type)", g_members.mResourcesLoad2, &hkResourcesLoad2, &oResourcesLoad2, hookedPtrs)) ++hookCount;
+        } else if (g_members.mResourcesLoad1) {
+            if (TryInstallMonoMethodHook("UnityEngine.Resources.Load(String)", g_members.mResourcesLoad1, &hkResourcesLoad1, &oResourcesLoad1, hookedPtrs)) ++hookCount;
+        }
     }
 
     if (g_config.global_options.enable_textcore) {

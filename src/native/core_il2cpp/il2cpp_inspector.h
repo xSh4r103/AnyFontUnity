@@ -134,6 +134,8 @@ struct ResolvedUnityMembers {
 
     void* klassResources = nullptr;
     void* mResourcesFindObjectsOfTypeAll = nullptr;
+    void* mResourcesLoad2 = nullptr;
+    void* mResourcesLoad1 = nullptr;
 
     void* klassSprite = nullptr;
     void* mSpriteGetTexture = nullptr;

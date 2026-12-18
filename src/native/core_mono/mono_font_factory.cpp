@@ -663,18 +663,33 @@ bool VerifyAndWarmupSdfFontAsset(
         return false;
     }
 
-    // 3. Warmup glyph 'A' so dynamic atlas texture allocates/populates before cloning materials
+    // 3. Warmup representative glyphs across scripts so dynamic atlas texture allocates/populates before cloning materials
     void* mHasChar3 = FindHasCharacter3Method(api, assetClass);
-    bool hasA = false;
+    bool hasWarmupGlyph = false;
+    uint32_t warmedCodepoint = 0;
     if (mHasChar3) {
-        uint32_t ch = 'A';
-        bool searchFallbacks = false;
-        bool tryAdd = true;
-        void* args[3] = {&ch, &searchFallbacks, &tryAdd};
-        void* res = nullptr;
-        void* exc = nullptr;
-        if (api.SafeRuntimeInvoke(mHasChar3, asset, args, res, exc) && !exc && res) {
-            api.ReadBoxedBool(res, hasA);
+        static constexpr uint32_t kWarmupProbes[] = {
+            'A', 'a', '0',
+            0x0410u, 0x0430u, // Cyrillic А, а
+            0x0110u,          // Vietnamese Đ
+            0x3042u,          // Hiragana あ
+            0x4E00u,          // CJK 一
+            0xAC00u           // Hangul 가
+        };
+        for (uint32_t probe : kWarmupProbes) {
+            uint32_t ch = probe;
+            bool searchFallbacks = false;
+            bool tryAdd = true;
+            void* args[3] = {&ch, &searchFallbacks, &tryAdd};
+            void* res = nullptr;
+            void* exc = nullptr;
+            bool matched = false;
+            if (api.SafeRuntimeInvoke(mHasChar3, asset, args, res, exc) && !exc && res &&
+                api.ReadBoxedBool(res, matched) && matched) {
+                hasWarmupGlyph = true;
+                warmedCodepoint = probe;
+                break;
+            }
         }
     }
 
@@ -753,17 +768,24 @@ bool VerifyAndWarmupSdfFontAsset(
         }
     }
 
+    char warmedDesc[32]{};
+    if (hasWarmupGlyph) {
+        std::snprintf(warmedDesc, sizeof(warmedDesc), "true(U+%04X)", warmedCodepoint);
+    } else {
+        std::snprintf(warmedDesc, sizeof(warmedDesc), "false");
+    }
+
     char diagBuf[320]{};
     std::snprintf(
         diagBuf,
         sizeof(diagBuf),
-        "Verified %s: pt=%.1f scale=%.2f lh=%.1f mode=%d hasA=%s glyphs=%d mat=0x%p shader=\"%s\" atlasTex=0x%p texSize=%dx%d",
+        "Verified %s: pt=%.1f scale=%.2f lh=%.1f mode=%d warmed=%s glyphs=%d mat=0x%p shader=\"%s\" atlasTex=0x%p texSize=%dx%d",
         classLabel,
         pointSize,
         scale,
         lineHeight,
         popMode,
-        hasA ? "true" : "false",
+        warmedDesc,
         glyphCount,
         baseMat,
         shaderName.c_str(),
@@ -780,8 +802,8 @@ bool VerifyAndWarmupSdfFontAsset(
         logger.Warn("FONT_FACTORY", std::string("Created ") + classLabel + " has 0x0 GPU atlasTexture after warmup; rejecting tier.");
         return false;
     }
-    if (mHasChar3 && !hasA && glyphCount == 0) {
-        logger.Warn("FONT_FACTORY", std::string("Created ") + classLabel + " failed glyph warmup ('A' missing and 0 glyphs); rejecting tier.");
+    if (mHasChar3 && !hasWarmupGlyph && glyphCount == 0) {
+        logger.Warn("FONT_FACTORY", std::string("Created ") + classLabel + " failed glyph warmup (no probe glyph matched and 0 glyphs); rejecting tier.");
         return false;
     }
 
@@ -1394,9 +1416,17 @@ void* CreateDynamicSdfFontAssetForClass(
     }
 
     if (!createdAsset && templateOrigFontAsset && fontAssetClass == members.klassTmpFontAsset) {
-        createdAsset = TryBakeLegacyTmp10FontAsset(api, members, templateOrigFontAsset, fontPathW, fontPathUtf8, opts, logger);
-        if (createdAsset) {
-            return createdAsset;
+        bool isModernTmp = (api.FindMethod(members.klassTmpFontAsset, "get_glyphTable", 0) != nullptr ||
+                            api.FindMethod(members.klassTmpFontAsset, "get_characterTable", 0) != nullptr);
+        if (isModernTmp) {
+            logger.Warn(
+                "FONT_FACTORY",
+                "Skipping Tier-5 legacy TMP 1.0 baker on modern TMP 2+/Unity 6 font asset (uses glyphTable/characterTable).");
+        } else {
+            createdAsset = TryBakeLegacyTmp10FontAsset(api, members, templateOrigFontAsset, fontPathW, fontPathUtf8, opts, logger);
+            if (createdAsset) {
+                return createdAsset;
+            }
         }
     }
 

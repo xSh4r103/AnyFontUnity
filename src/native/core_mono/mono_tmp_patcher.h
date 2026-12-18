@@ -33,6 +33,7 @@ public:
     bool EnsurePatchedBeforeRender(void* textComponent, const char* hookTag);
     void FlushMaterialToRenderer(void* textComponent);
     void* ResolveReplacementForSetFont(void* incomingFont);
+    void* ResolveReplacementForResourceLoad(void* loadedFontAsset);
     void* ResolveReplacementMaterialForText(void* textComponent, void* incomingMaterial);
     void ApplyMaterialPresetIfNeeded(void* textComponent, void* origSharedMat, void* origFontAsset, void* replacementFont);
 
@@ -49,7 +50,14 @@ private:
     };
 
     bool ResolveRuleForFontName(const std::string& origName, ResolvedFontRule& outRule) const;
-    void* GetOrCreateReplacementForOrigFont(void* origFontAsset);
+    void* GetOrCreateReplacementForOrigFont(
+        void* origFontAsset,
+        const afu::GlobalOptionsConfig* optsOverride = nullptr,
+        bool forceDisableReverseFallback = false,
+        bool useResourceCache = false);
+    void PrepopulateFontAssetIfNeeded(void* replacementFont, const std::string& origName);
+    float ReadFontAssetPointSize(void* fontAsset) const;
+    int32_t ReadFontAssetGlyphCount(void* fontAsset) const;
     void* ReadFontBaseMaterial(void* fontAsset) const;
     std::string ReadObjectName(void* obj) const;
     std::string ReadMaterialShaderName(void* materialObj) const;
@@ -76,7 +84,10 @@ private:
     std::unordered_set<void*> ourCreatedFonts_;
     std::unordered_set<void*> ourCreatedMaterials_;
     std::unordered_set<void*> skippedOrigFonts_;
+    std::unordered_set<void*> prepopulatedFonts_;
+    std::unordered_set<void*> resourceSwappedFonts_;
     std::unordered_map<void*, void*> origToReplacement_;
+    std::unordered_map<void*, void*> resourceOrigToReplacement_;
     std::unordered_map<void*, bool> fontCloneMaterialEnabled_;
     std::unordered_map<uint64_t, void*> clonedPresetMaterials_;
 };

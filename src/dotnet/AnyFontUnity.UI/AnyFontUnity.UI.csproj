@@ -8,10 +8,10 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>AnyFontUnity</AssemblyName>
     <ApplicationIcon>Assets\AnyFontUnity.ico</ApplicationIcon>
-    <Version>2.0.0-beta.5</Version>
+    <Version>2.0.0-beta.6</Version>
     <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.5</FileVersion>
-    <InformationalVersion>2.0.0-beta.5</InformationalVersion>
+    <FileVersion>2.0.0.6</FileVersion>
+    <InformationalVersion>2.0.0-beta.6</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>AnyFontUnity</Product>
     <Company>Sh4r</Company>

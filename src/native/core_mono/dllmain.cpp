@@ -445,6 +445,7 @@ void __cdecl hkUiImageOnEnable(void* __this) {
     if (oUiImageOnEnable) oUiImageOnEnable(__this);
     if (!g_shuttingDown.load()) {
         g_texturePatcher.PatchUiImageIfMatched(__this);
+        g_texturePatcher.PatchUiRawImageIfMatched(__this);
         g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
     }
 }
@@ -475,6 +476,7 @@ void __cdecl hkUiSpriteOnInit(void* __this) {
     if (oUiSpriteOnInit) oUiSpriteOnInit(__this);
     if (!g_shuttingDown.load()) {
         g_texturePatcher.PatchNguiWidgetIfMatched(__this, false);
+        g_texturePatcher.PatchNguiWidgetIfMatched(__this, true);
         g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
     }
 }
@@ -647,10 +649,12 @@ void InstallMonoHooks(void* domain) {
         if (TryInstallMonoMethodHook("TMP_Text.set_fontSharedMaterial", g_members.mTmpTextSetSharedMaterial, &hkTmpSetSharedMaterial, &oTmpSetSharedMaterial, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("TMP_Text.set_fontMaterial", g_members.mTmpTextSetFontMaterial, &hkTmpSetFontMaterial, &oTmpSetFontMaterial, hookedPtrs)) ++hookCount;
         if (TryInstallMonoMethodHook("TMP_FontAsset.ReadFontAssetDefinition", g_members.mTmpFontReadDef, &hkTmpFontReadDef, &oTmpFontReadDef, hookedPtrs)) ++hookCount;
-        if (g_members.mResourcesLoad2) {
-            if (TryInstallMonoMethodHook("UnityEngine.Resources.Load(String,Type)", g_members.mResourcesLoad2, &hkResourcesLoad2, &oResourcesLoad2, hookedPtrs)) ++hookCount;
-        } else if (g_members.mResourcesLoad1) {
-            if (TryInstallMonoMethodHook("UnityEngine.Resources.Load(String)", g_members.mResourcesLoad1, &hkResourcesLoad1, &oResourcesLoad1, hookedPtrs)) ++hookCount;
+        if (g_members.klassTmpFontAsset) {
+            if (g_members.mResourcesLoad2) {
+                if (TryInstallMonoMethodHook("UnityEngine.Resources.Load(String,Type)", g_members.mResourcesLoad2, &hkResourcesLoad2, &oResourcesLoad2, hookedPtrs)) ++hookCount;
+            } else if (g_members.mResourcesLoad1) {
+                if (TryInstallMonoMethodHook("UnityEngine.Resources.Load(String)", g_members.mResourcesLoad1, &hkResourcesLoad1, &oResourcesLoad1, hookedPtrs)) ++hookCount;
+            }
         }
     }
 

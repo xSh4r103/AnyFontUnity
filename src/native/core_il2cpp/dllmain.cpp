@@ -412,6 +412,7 @@ void hkUiImageOnEnable(void* __this, void* method_info) {
     if (oUiImageOnEnable) oUiImageOnEnable(__this, method_info);
     if (!g_shuttingDown.load()) {
         g_texturePatcher.PatchUiImageIfMatched(__this);
+        g_texturePatcher.PatchUiRawImageIfMatched(__this);
         g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
     }
 }
@@ -442,6 +443,7 @@ void hkUiSpriteOnInit(void* __this, void* method_info) {
     if (oUiSpriteOnInit) oUiSpriteOnInit(__this, method_info);
     if (!g_shuttingDown.load()) {
         g_texturePatcher.PatchNguiWidgetIfMatched(__this, false);
+        g_texturePatcher.PatchNguiWidgetIfMatched(__this, true);
         g_texturePatcher.SweepLoadedTexturesIfNeeded(false);
     }
 }
@@ -564,10 +566,12 @@ void InstallInspectorHooksOnDomain(void* domain, const char* triggerSource) {
         if (TryInstallMethodHook("TMP_Text.set_fontSharedMaterial", g_members.mTmpTextSetSharedMaterial, &hkTmpSetSharedMaterial, &oTmpSetSharedMaterial, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("TMP_Text.set_fontMaterial", g_members.mTmpTextSetFontMaterial, &hkTmpSetFontMaterial, &oTmpSetFontMaterial, hookedPtrs)) ++hookCount;
         if (TryInstallMethodHook("TMP_FontAsset.ReadFontAssetDefinition", g_members.mTmpFontReadDef, &hkTmpFontReadDef, &oTmpFontReadDef, hookedPtrs)) ++hookCount;
-        if (g_members.mResourcesLoad2) {
-            if (TryInstallMethodHook("UnityEngine.Resources.Load(String,Type)", g_members.mResourcesLoad2, &hkResourcesLoad2, &oResourcesLoad2, hookedPtrs)) ++hookCount;
-        } else if (g_members.mResourcesLoad1) {
-            if (TryInstallMethodHook("UnityEngine.Resources.Load(String)", g_members.mResourcesLoad1, &hkResourcesLoad1, &oResourcesLoad1, hookedPtrs)) ++hookCount;
+        if (g_members.klassTmpFontAsset) {
+            if (g_members.mResourcesLoad2) {
+                if (TryInstallMethodHook("UnityEngine.Resources.Load(String,Type)", g_members.mResourcesLoad2, &hkResourcesLoad2, &oResourcesLoad2, hookedPtrs)) ++hookCount;
+            } else if (g_members.mResourcesLoad1) {
+                if (TryInstallMethodHook("UnityEngine.Resources.Load(String)", g_members.mResourcesLoad1, &hkResourcesLoad1, &oResourcesLoad1, hookedPtrs)) ++hookCount;
+            }
         }
     }
 

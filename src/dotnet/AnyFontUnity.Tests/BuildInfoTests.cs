@@ -9,7 +9,7 @@ public class BuildInfoTests
     public void Version_And_Milestone_ArePopulated()
     {
         Assert.False(string.IsNullOrWhiteSpace(BuildInfo.Version));
-        Assert.Equal("2.0.0-beta.5", BuildInfo.Version);
+        Assert.Equal("2.0.0-beta.6", BuildInfo.Version);
         Assert.Equal("M0.1", BuildInfo.Milestone);
     }
 

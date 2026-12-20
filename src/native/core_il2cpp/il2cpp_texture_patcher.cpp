@@ -201,6 +201,10 @@ void Il2CppTexturePatcher::PatchSpriteTextureIfMatched(void* spriteObj) {
         return;
     }
 
+    if (!members_->klassSprite || !api_->IsInstanceOf(spriteObj, members_->klassSprite)) {
+        return;
+    }
+
     void* texObj = nullptr;
     void* exc = nullptr;
     if (!api_->SafeRuntimeInvoke(members_->mSpriteGetTexture, spriteObj, nullptr, texObj, exc) || exc || !texObj) {
@@ -226,6 +230,10 @@ void Il2CppTexturePatcher::PatchUiImageIfMatched(void* imageObj) {
         return;
     }
 
+    if (!members_->klassUiImage || !api_->IsInstanceOf(imageObj, members_->klassUiImage)) {
+        return;
+    }
+
     void* texObj = nullptr;
     void* exc = nullptr;
     if (!api_->SafeRuntimeInvoke(members_->mUiImageGetMainTexture, imageObj, nullptr, texObj, exc) || exc || !texObj) {
@@ -248,6 +256,10 @@ void Il2CppTexturePatcher::PatchUiRawImageIfMatched(void* rawImageObj) {
 
     ScopedTexSweepGuard guard;
     if (!guard.entered) {
+        return;
+    }
+
+    if (!members_->klassUiRawImage || !api_->IsInstanceOf(rawImageObj, members_->klassUiRawImage)) {
         return;
     }
 
@@ -278,6 +290,11 @@ void Il2CppTexturePatcher::PatchNguiWidgetIfMatched(void* widgetObj, bool isUiTe
 
     ScopedTexSweepGuard guard;
     if (!guard.entered) {
+        return;
+    }
+
+    void* expectedClass = isUiTexture ? members_->klassUiTexture : members_->klassUiSprite;
+    if (!expectedClass || !api_->IsInstanceOf(widgetObj, expectedClass)) {
         return;
     }
 

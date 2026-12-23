@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using AnyFontUnity.Core.Extraction;
 using AnyFontUnity.Core.Management;
+using AnyFontUnity.Core.Probing;
 using AnyFontUnity.UI.Localization;
 using AnyFontUnity.UI.Services;
 using AnyFontUnity.UI.Views;
@@ -74,7 +75,10 @@ public sealed class FontScannerViewModel : ObservableObject
         _openMatcherCallback = openMatcherCallback ?? throw new ArgumentNullException(nameof(openMatcherCallback));
         _onManifestUpdatedCallback = onManifestUpdatedCallback;
 
-        StartStaticScanCommand = new RelayCommand(StartStaticScan, () => CanScan);
+        StartStaticScanCommand = new AsyncRelayCommand(
+            StartStaticScanAsync,
+            () => CanScan,
+            ex => _toastService.ShowError(_loc.Format("Toast.ScanFailed", ex.Message)));
         CancelOperationCommand = new RelayCommand(CancelOperation, () => IsBusy);
         OpenCacheFolderCommand = new RelayCommand(OpenCacheFolder, () => CanOpenCache);
         ClearCacheCommand = new RelayCommand(ClearCache, () => CanClearCache);
@@ -317,6 +321,14 @@ public sealed class FontScannerViewModel : ObservableObject
 
         if (ActiveGame is not null)
         {
+            if (ActiveGame.GameInfo is not null)
+            {
+                RuntimeInspectMerger.TryMergeFromGameRuntimeArtifacts(
+                    ActiveGame.GameInfo,
+                    _cacheStore.CacheRootDirectory,
+                    onlyIfNewerThanManifest: true);
+            }
+
             _currentManifest = _cacheStore.TryLoadManifest(ActiveGame.GameId);
             if (_currentManifest is not null)
             {
@@ -340,7 +352,7 @@ public sealed class FontScannerViewModel : ObservableObject
         NotifyActionAvailability();
     }
 
-    private async void StartStaticScan()
+    private async Task StartStaticScanAsync()
     {
         GameItemViewModel? gameVm = ActiveGame;
         if (gameVm?.GameInfo is null || IsBusy)
@@ -588,7 +600,7 @@ public sealed class FontScannerViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowEmptyCacheState));
         OnPropertyChanged(nameof(ShowNoFilterMatchState));
 
-        (StartStaticScanCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (StartStaticScanCommand as AsyncRelayCommand)?.RaiseCanExecuteChanged();
         (CancelOperationCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (OpenCacheFolderCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (ClearCacheCommand as RelayCommand)?.RaiseCanExecuteChanged();

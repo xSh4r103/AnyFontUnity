@@ -1,7 +1,7 @@
 <div align="center">
   <img src="src/dotnet/AnyFontUnity.UI/Assets/anyfontunity-512.png" alt="AnyFontUnity Logo" width="112" />
   <h1>AnyFontUnity</h1>
-  <p><strong>Runtime font and image replacement tool for Unity PC games (Unity 5.3 to 6.3)</strong></p>
+  <p><strong>Runtime font and image replacement tool for Unity PC games (Unity 5.3 to 6.4+)</strong></p>
 
   <p>
     <a href="https://github.com/xSh4r103/AnyFontUnity/releases">
@@ -19,9 +19,9 @@
 
 ## Overview
 
-AnyFontUnity replaces fonts and UI images in Unity games at runtime in memory, so `.assets`, `.bundle`, and `globalgamemanagers` stay untouched.
+AnyFontUnity replaces fonts and UI images in Unity games in memory while the game runs, leaving original `.assets`, `.bundle`, and `globalgamemanagers` files untouched on disk.
 
-Most Unity games ship with static TextMeshPro font atlases covering only ASCII or a limited character set, showing `□` boxes when translated into Vietnamese, Chinese, Japanese, Korean, or Russian. AnyFontUnity loads alongside the game via a small proxy DLL, hooks Unity's font and texture APIs after startup, and swaps fonts to your chosen `.ttf`/`.otf` files or hot-swaps exported PNG buttons and textures into GPU RAM.
+Most Unity games ship with static TextMeshPro atlases covering only ASCII or a limited character set, which show `□` boxes when translated into Vietnamese, Russian, Chinese, Japanese, or Korean. AnyFontUnity loads alongside the game via a small proxy DLL, hooks Unity's font and texture APIs after startup, and swaps in your `.ttf`/`.otf` fonts or edited PNG buttons directly in RAM.
 
 ## Screenshots
 
@@ -55,26 +55,26 @@ Most Unity games ship with static TextMeshPro font atlases covering only ASCII o
 
 ## What It Supports
 
-- **No permanent game edits.** Everything stays inside a single `AnyFontUnity/` folder and a proxy DLL next to the game executable. Click *Remove Patch* at any time to restore the folder back to original.
-- **Runtime image & UI sprite replacement (`Replace Images`):** Scans `Texture2D`, `Sprite`, `SpriteAtlas`, `NGUI UIAtlas`, and `StreamingAssets` bundles (`UnityFS` / Addressables), includes smart `Text / Buttons` and `Atlases` filters, exports/imports PNGs with full alpha transparency, auto-composites edited sub-sprites back into parent atlases, and swaps textures in GPU RAM on both Mono and IL2CPP (with a Win32 WIC `LoadRawTextureData` fallback).
-- Works on both **IL2CPP** and **Mono** (`mono.dll` legacy and `mono-2.0-bdwgc.dll`) in **x64** and **x86**, tested from Unity 5.3 through Unity 6.3 (`6000.x`).
-- Handles **TextMeshPro**, **Unity 6 TextCore / UI Toolkit**, **NGUI** (`UIFont` / `UILabel`), and **Legacy `UI.Text` / `TextMesh`**, including games that mix multiple text systems on the same screen.
-- Includes scale and line-height sliders, material preset cloning (keeps original outlines/shadows/glow), reverse fallback for controller button icons, and a built-in SDF atlas baker (`402` EN/VI/RU glyphs, up to `2048x2048`).
-- Ships with **dual-proxy deployment** (`winhttp.dll` or `version.dll`) to work around games where Windows compatibility shims block `version.dll`. Existing third-party DLLs like `winmm.dll` are left untouched.
-- Built-in **Static Font Scanner**, **Offline Font Compatibility Checker**, and **Side-by-Side Matcher** let you inspect each font extracted from `.assets` / Addressables bundles, verify GDI compatibility and glyph coverage (`?` indicator), preview Cap-Height and Baseline alignment, and apply one-click `Auto-Match` scale/line-height suggestions before launching the game.
-- **Per-process virtual OS font lookup** lets legacy `UI.Text` and OS font fallbacks read `.ttf`/`.otf` files from `AnyFontUnity/fonts/` without installing fonts into Windows.
-- **8 optional OFL Font Packs** (`Latin/VI/RU`, `RPG & Fantasy`, `Pixel/Retro`, `Sci-Fi`, `Handwritten/Horror`, `ZH-CN`, `JA`, `KO`) downloadable inside the app from Google Fonts.
-- Runs **portable and self-contained** on Windows 10/11 x64 (no `.NET Runtime` setup needed), with 6 UI languages (`EN`, `VI`, `ZH-CN`, `RU`, `JA`, `KO`).
+- **Non-destructive patching:** Everything lives in a single `AnyFontUnity/` folder and one proxy DLL next to the game `.exe`. Click *Remove Patch* to revert the game folder cleanly.
+- **Image & UI sprite swapping (`Replace Images`):** Scans `Texture2D`, `Sprite`, `SpriteAtlas`, `NGUI UIAtlas`, `StreamingAssets`, and external `AssetBundles/` folders (including extensionless `UnityFS` bundles). Includes `Text / Buttons` and `Atlases` filters, transparent PNG export/import, automatic atlas recompositing, and GPU RAM swaps on Mono and IL2CPP (with a Win32 WIC fallback).
+- **Wide Unity coverage:** Works on **IL2CPP** and **Mono** (`mono.dll` legacy and `mono-2.0-bdwgc.dll`) in **x64** and **x86**, tested from Unity `5.3` through `6.4+` (`6000.x`).
+- **Multiple text engines:** Supports **TextMeshPro**, **Unity 6 TextCore / UI Toolkit**, **NGUI** (`UIFont` / `UILabel`), and **Legacy `UI.Text` / `TextMesh`**, including hybrid setups on the same screen.
+- **Per-font tuning:** Scale and line-height sliders, material cloning (keeps original outlines, shadows, and glow), reverse fallback for controller icons, and a built-in SDF atlas baker (`402` EN/VI/RU glyphs, up to `2048x2048`).
+- **Dual-proxy loader:** Deploys either `winhttp.dll` or `version.dll` to avoid conflicts with existing third-party DLLs or Windows compatibility shims.
+- **Static scanner & runtime merge:** Scans `.assets`, `data.unity3d`, `StreamingAssets`, and external `AssetBundles/` folders, automatically merges runtime-detected fonts from `inspect.json` / `core.log` (helpful when mods force built-in fonts like `Arial`), and checks glyph coverage (`?`), Cap-Height, and Baseline alignment before launching.
+- **Virtual OS font lookup:** Lets legacy `UI.Text` and OS font fallbacks load `.ttf`/`.otf` files straight from `AnyFontUnity/fonts/` without installing them into Windows.
+- **Optional OFL font packs:** 8 curated packs (`Latin/VI/RU`, `RPG & Fantasy`, `Pixel/Retro`, `Sci-Fi`, `Handwritten/Horror`, `ZH-CN`, `JA`, `KO`) downloadable from Google Fonts inside the app.
+- **Portable Windows app:** Self-contained win-x64 build (no `.NET Runtime` install needed) with 6 UI languages (`EN`, `VI`, `ZH-CN`, `RU`, `JA`, `KO`).
 
 ## Compatibility
 
 | Component | Support | Notes |
 | :--- | :--- | :--- |
-| Unity versions | `5.3` to `6.3` (`6000.x`) | Legacy, LTS (`2018`, `2020`, `2022`), and Unity 6 |
+| Unity versions | `5.3` to `6.4+` (`6000.x`) | Legacy, LTS (`2018`, `2020`, `2022`), and Unity 6 |
 | Scripting backends | `Mono`, `MonoBleedingEdge`, `IL2CPP` | IL2CPP metadata `v24` to `v39+` |
 | CPU architectures | `x64`, `x86` | Native C++ cores compiled with `/MT` |
 | Text systems | `TextMeshPro`, `TextCore` / `UI Toolkit`, `UI.Text`, `TextMesh`, `NGUI` | Hybrid combinations supported |
-| Images / textures | `Texture2D`, `Sprite`, `SpriteAtlas`, `NGUI UIAtlas` | Loose `.assets` and `StreamingAssets` bundles (`UnityFS` / Addressables) |
+| Images / textures | `Texture2D`, `Sprite`, `SpriteAtlas`, `NGUI UIAtlas` | Loose `.assets`, `data.unity3d`, `StreamingAssets`, and external `AssetBundles/` |
 | Third-party text plugins | Flagged on scan | `2D Toolkit (tk2d)`, `SuperTextMesh`, `FairyGUI`, and `NoesisGUI` use custom pipelines |
 | Kernel anti-cheat | Not supported | `EasyAntiCheat` and `BattlEye` block unsigned proxy DLLs |
 
@@ -90,9 +90,7 @@ All settings, scanned font caches, profiles, imported fonts, and logs stay insid
 
 ## How It Works
 
-The project is split into two native layers and one WPF desktop manager:
-
-1. **Desktop UI & Core (`src/dotnet/AnyFontUnity.UI`, `AnyFontUnity.Core`):** Detects Unity version, architecture, backend, and text engines; parses `.assets`, `SpriteAtlas`, and bundles via `AssetsTools.NET`; renders previews, composites sub-sprite atlases, and manages patch configs.
+1. **Desktop UI & Core (`src/dotnet/AnyFontUnity.UI`, `AnyFontUnity.Core`):** Detects Unity version, architecture, backend, and text engines; scans `.assets`, `data.unity3d`, `StreamingAssets`, and external `AssetBundles/` via `AssetsTools.NET`; renders previews, merges runtime font logs, composites sub-sprite atlases, and deploys patch configs.
 2. **Proxy Bootstrappers (`src/native/proxy_winhttp`, `src/native/proxy_version`):** Thin DLL proxies that forward Windows exports while loading the matching `x64`/`x86` core module from `<GameDir>/AnyFontUnity/`.
 3. **Runtime Cores (`src/native/core_il2cpp`, `src/native/core_mono`, `src/native/common`):** MinHook detours for `TMP_FontAsset`, `TMP_Settings`, `TextUtilities`, `UI.Text`, `TextMesh`, `UIFont`/`UILabel`, and UI texture sweeps, backed by runtime font asset creation, virtual OS font hooks, an internal SDF baker, and `Texture2D` pixel replacement (`ImageConversion.LoadImage` + Win32 WIC fallback).
 

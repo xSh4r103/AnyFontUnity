@@ -649,4 +649,61 @@ public sealed class TextureExtractionTests : IDisposable
         };
         Assert.False(TextureSearchMatcher.Matches(plainBg, "_"));
     }
+
+    [Fact]
+    public void StaticTextureExtractor_EnumerateAndResolve_ExternalAssetBundles()
+    {
+        string gameDir = Path.Combine(_tempRoot, "ExtTexGame");
+        string dataDir = Path.Combine(gameDir, "ExtTexGame_Data");
+        string saDir = Path.Combine(dataDir, "StreamingAssets");
+        string bundlesDir = Path.Combine(gameDir, "AssetBundles");
+        Directory.CreateDirectory(saDir);
+        Directory.CreateDirectory(bundlesDir);
+
+        byte[] unityFsHeader = [.. "UnityFS"u8, 0, 0, 0, 0, 6];
+        string ui0 = Path.Combine(bundlesDir, "ui_0");
+        string icon0 = Path.Combine(bundlesDir, "image_icon_0");
+        string audio = Path.Combine(bundlesDir, "audio");
+        string anim0 = Path.Combine(bundlesDir, "animation_0");
+        string uiFont = Path.Combine(bundlesDir, "ui_font");
+        string sheet = Path.Combine(bundlesDir, "AssetBundleSheet.sheet");
+        string dataAsset = Path.Combine(dataDir, "resources.assets");
+
+        File.WriteAllBytes(ui0, unityFsHeader);
+        File.WriteAllBytes(icon0, unityFsHeader);
+        File.WriteAllBytes(audio, unityFsHeader);
+        File.WriteAllBytes(anim0, unityFsHeader);
+        File.WriteAllBytes(uiFont, unityFsHeader);
+        File.WriteAllBytes(sheet, [1, 2, 3, 4, 5, 6, 7, 8]);
+        File.WriteAllBytes(dataAsset, [1, 2, 3, 4]);
+
+        var warnings = new List<string>();
+        List<string> found = StaticTextureExtractor.EnumerateTextureCandidateBundles(gameDir, dataDir, warnings);
+
+        Assert.Equal(2, found.Count);
+        Assert.Contains(Path.GetFullPath(ui0), found);
+        Assert.Contains(Path.GetFullPath(icon0), found);
+        Assert.DoesNotContain(found, p => p.EndsWith("audio", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(found, p => p.EndsWith("animation_0", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(found, p => p.EndsWith("ui_font", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(found, p => p.EndsWith(".sheet", StringComparison.OrdinalIgnoreCase));
+
+        var gameInfo = new UnityGameInfo(
+            GameId: "ext_tex_test",
+            DisplayName: "ExtTexGame",
+            CompanyName: null,
+            GameDirectory: gameDir,
+            ExecutablePath: Path.Combine(gameDir, "ExtTexGame.exe"),
+            ExecutableName: "ExtTexGame.exe",
+            DataDirectory: dataDir,
+            Architecture: GameArchitecture.X64,
+            UnityVersion: UnityVersionInfo.Unknown,
+            Backend: new ScriptingBackendInfo(ScriptingBackendKind.Mono, "MonoBleedingEdge", null, false, null, null),
+            TextEngine: new TextEngineInfo(TextEngineKind.LegacyUi, "Legacy", false, false, false, true, false, []),
+            AssetLayout: new AssetLayoutInfo(AssetLayoutKind.LooseAssets, false, false, false, 1),
+            PatchStatus: new PatchStatusInfo(false, null, false, false, false, false, "version.dll", [], []));
+
+        Assert.Equal(dataAsset, StaticTextureExtractor.ResolveSourceAssetPath(gameInfo, "resources.assets"));
+        Assert.Equal(ui0, StaticTextureExtractor.ResolveSourceAssetPath(gameInfo, "AssetBundles/ui_0"));
+    }
 }

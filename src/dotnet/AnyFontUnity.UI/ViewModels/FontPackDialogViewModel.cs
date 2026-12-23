@@ -64,7 +64,7 @@ public sealed class FontPackDialogViewModel : ObservableObject
     private readonly ToastService _toastService;
     private readonly LocalizationService _loc = LocalizationService.Instance;
 
-    private readonly RelayCommand<FontPackCardViewModel> _downloadPackCommand;
+    private readonly AsyncRelayCommand<FontPackCardViewModel> _downloadPackCommand;
     private readonly RelayCommand<FontPackCardViewModel> _deletePackCommand;
     private readonly RelayCommand _cancelDownloadCommand;
 
@@ -82,7 +82,10 @@ public sealed class FontPackDialogViewModel : ObservableObject
         _portableFontsRoot = portableFontsRoot ?? throw new ArgumentNullException(nameof(portableFontsRoot));
         _toastService = toastService ?? throw new ArgumentNullException(nameof(toastService));
 
-        _downloadPackCommand = new RelayCommand<FontPackCardViewModel>(DownloadPack, card => card is not null && IsNotBusy);
+        _downloadPackCommand = new AsyncRelayCommand<FontPackCardViewModel>(
+            DownloadPackAsync,
+            card => card is not null && IsNotBusy,
+            ex => _toastService.ShowError(_loc.Format("Toast.FontPackFailed", ex.Message)));
         _deletePackCommand = new RelayCommand<FontPackCardViewModel>(DeletePack, card => card is not null && card.CanDelete && IsNotBusy);
         _cancelDownloadCommand = new RelayCommand(CancelDownload, () => IsBusy);
 
@@ -152,7 +155,7 @@ public sealed class FontPackDialogViewModel : ObservableObject
         _cancelDownloadCommand.RaiseCanExecuteChanged();
     }
 
-    private async void DownloadPack(FontPackCardViewModel? card)
+    private async Task DownloadPackAsync(FontPackCardViewModel? card)
     {
         if (card is null || IsBusy)
         {

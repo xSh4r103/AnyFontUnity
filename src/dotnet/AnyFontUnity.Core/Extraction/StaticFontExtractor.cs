@@ -9,6 +9,7 @@ using AssetsTools.NET.Extra;
 using AssetsTools.NET.Texture;
 using AnyFontUnity.Core.Contracts;
 using AnyFontUnity.Core.Detection;
+using AnyFontUnity.Core.Probing;
 
 namespace AnyFontUnity.Core.Extraction;
 
@@ -100,7 +101,7 @@ public static class StaticFontExtractor
                 }
             }
 
-            // Phase B: Packed data.unity3d (e.g. Scavland).
+            // Phase B: Packed data.unity3d.
             string dataUnity3dPath = Path.Combine(gameInfo.DataDirectory, "data.unity3d");
             if (File.Exists(dataUnity3dPath))
             {
@@ -110,10 +111,10 @@ public static class StaticFontExtractor
                 ScanBundleFile(manager, dataUnity3dPath, "PackedUnity3D", "data.unity3d", gameInfo.UnityVersion.Raw, ref scannedAssetFiles, candidates, warnings, reportEntryProgress: true, progress, cancellationToken);
             }
 
-            // Phase C: Addressables bundles inside StreamingAssets\aa.
+            // Phase C: Addressables / StreamingAssets / external AssetBundles folders.
             if (options.IncludeAddressables)
             {
-                List<string> bundleFiles = EnumerateAddressablesBundles(gameInfo.DataDirectory);
+                List<string> bundleFiles = EnumerateFontCandidateBundles(gameInfo.GameDirectory, gameInfo.DataDirectory);
                 if (options.MaxAddressablesBundles > 0 && bundleFiles.Count > options.MaxAddressablesBundles)
                 {
                     bundleFiles = bundleFiles.Take(options.MaxAddressablesBundles).ToList();
@@ -123,7 +124,10 @@ public static class StaticFontExtractor
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     string bundlePath = bundleFiles[i];
-                    string relSource = MakeRelativePath(gameInfo.DataDirectory, bundlePath);
+                    string relBase = IsInsideDirectory(bundlePath, gameInfo.DataDirectory)
+                        ? gameInfo.DataDirectory
+                        : gameInfo.GameDirectory;
+                    string relSource = MakeRelativePath(relBase, bundlePath);
                     progress?.Report(new FontScanProgress("Addressables", relSource, i + 1, bundleFiles.Count, candidates.Count));
                     scannedBundleFiles++;
                     ScanBundleFile(manager, bundlePath, "Addressables", relSource, gameInfo.UnityVersion.Raw, ref scannedAssetFiles, candidates, warnings, reportEntryProgress: false, progress, cancellationToken);
@@ -210,6 +214,15 @@ public static class StaticFontExtractor
             Warnings: warnings.Distinct(StringComparer.Ordinal).ToList());
 
         WriteManifestAtomic(Path.Combine(gameCacheDir, ManifestFileName), manifest);
+        RuntimeMergeSummary? runtimeMerge = RuntimeInspectMerger.TryMergeFromGameRuntimeArtifacts(
+            gameInfo,
+            options.CacheRootDirectory,
+            onlyIfNewerThanManifest: false);
+        if (runtimeMerge is not null)
+        {
+            return runtimeMerge.Manifest;
+        }
+
         return manifest;
     }
 
@@ -1802,23 +1815,211 @@ public static class StaticFontExtractor
         return ordered;
     }
 
-    private static List<string> EnumerateAddressablesBundles(string dataDir)
+    private static readonly string[] FontLikelyBundleTokens =
+    [
+        "font", "ttf", "otf", "tmp", "text", "glyph", "locale", "lang", "i18n",
+        "dialog", "subtitle", "caption", "string"
+    ];
+
+    private static readonly string[] NonFontMediaBundleTokens =
+    [
+        "audio", "sound", "music", "bgm", "voice", "movie", "video",
+        "animation", "anim_", "character_", "scene_", "terrain", "effect_",
+        "vfx", "shader", "material", "image_", "portrait", "protrait",
+        "icon_", "lightmap", "cubemap", "skybox", "eventcube", "config"
+    ];
+
+    private static readonly HashSet<string> IgnoredBundleExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
-        string aaDir = Path.Combine(dataDir, "StreamingAssets", "aa");
-        if (!Directory.Exists(aaDir))
+        ".mp4", ".webm", ".avi", ".mov", ".wav", ".ogg", ".mp3", ".bank",
+        ".txt", ".json", ".xml", ".csv", ".yaml", ".yml", ".ini", ".cfg",
+        ".dll", ".exe", ".pdb", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga",
+        ".ttf", ".otf", ".srt", ".log", ".meta", ".hash", ".catalog", ".bin",
+        ".sheet", ".manifest", ".html", ".md", ".zip", ".rar", ".7z"
+    };
+
+    private static readonly HashSet<string> ExternalBundleFolderNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "AssetBundles", "AssetBundle", "Bundles", "Bundle", "StreamingAssets"
+    };
+
+    internal static bool HasUnityBundleSignature(string filePath)
+    {
+        try
         {
-            return [];
+            using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            if (fs.Length < 8)
+            {
+                return false;
+            }
+
+            Span<byte> header = stackalloc byte[8];
+            int read = fs.Read(header);
+            if (read < 7)
+            {
+                return false;
+            }
+
+            return header[..7].SequenceEqual("UnityFS"u8) ||
+                   header[..7].SequenceEqual("UnityRa"u8) ||
+                   header[..7].SequenceEqual("UnityWe"u8);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool ShouldSkipBundleForFontScan(string filePath, long fileLength, bool isInsideAddressablesDir)
+    {
+        string stem = Path.GetFileNameWithoutExtension(filePath);
+        if (ContainsAnyToken(stem, FontLikelyBundleTokens))
+        {
+            return false;
+        }
+
+        bool hasNonFontMediaToken = ContainsAnyToken(stem, NonFontMediaBundleTokens);
+        if (isInsideAddressablesDir)
+        {
+            return fileLength > 128L * 1024 * 1024 && hasNonFontMediaToken;
+        }
+
+        return hasNonFontMediaToken || fileLength > 64L * 1024 * 1024;
+    }
+
+    internal static List<string> EnumerateFontCandidateBundles(string gameDir, string dataDir)
+    {
+        var searchRoots = new List<string>();
+        var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddRoot(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+            {
+                return;
+            }
+
+            string full = Path.GetFullPath(path);
+            if (seenRoots.Add(full))
+            {
+                searchRoots.Add(full);
+            }
+        }
+
+        string dataStreamingAssets = Path.Combine(dataDir, "StreamingAssets");
+        string addressablesDir = Path.Combine(dataStreamingAssets, "aa");
+        AddRoot(dataStreamingAssets);
+
+        if (!string.IsNullOrWhiteSpace(gameDir) && Directory.Exists(gameDir))
+        {
+            try
+            {
+                foreach (string subDir in Directory.EnumerateDirectories(gameDir))
+                {
+                    string name = Path.GetFileName(subDir);
+                    if (ExternalBundleFolderNames.Contains(name))
+                    {
+                        AddRoot(subDir);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore inaccessible directories next to the executable.
+            }
+        }
+
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var bundles = new List<string>();
+
+        foreach (string root in searchRoots)
+        {
+            try
+            {
+                foreach (string path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    string full = Path.GetFullPath(path);
+                    if (!seenFiles.Add(full))
+                    {
+                        continue;
+                    }
+
+                    string ext = Path.GetExtension(full);
+                    if (!string.IsNullOrEmpty(ext) && IgnoredBundleExtensions.Contains(ext))
+                    {
+                        continue;
+                    }
+
+                    long length;
+                    try
+                    {
+                        length = new FileInfo(full).Length;
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    bool isInAa = IsInsideDirectory(full, addressablesDir);
+                    if (ShouldSkipBundleForFontScan(full, length, isInAa))
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(ext, ".bundle", StringComparison.OrdinalIgnoreCase) ||
+                        HasUnityBundleSignature(full))
+                    {
+                        bundles.Add(full);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore unreadable directories.
+            }
+        }
+
+        return bundles
+            .OrderByDescending(p => ContainsAnyToken(Path.GetFileNameWithoutExtension(p), FontLikelyBundleTokens))
+            .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static bool ContainsAnyToken(string text, string[] tokens)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        foreach (string token in tokens)
+        {
+            if (text.Contains(token, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsInsideDirectory(string filePath, string dirPath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(dirPath))
+        {
+            return false;
         }
 
         try
         {
-            return Directory.EnumerateFiles(aaDir, "*.bundle", SearchOption.AllDirectories)
-                .OrderBy(p => p, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            string fullFile = Path.GetFullPath(filePath);
+            string fullDir = Path.GetFullPath(dirPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                             + Path.DirectorySeparatorChar;
+            return fullFile.StartsWith(fullDir, StringComparison.OrdinalIgnoreCase);
         }
         catch
         {
-            return [];
+            return false;
         }
     }
 

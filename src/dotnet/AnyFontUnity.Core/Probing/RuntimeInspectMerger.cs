@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using AnyFontUnity.Core.Contracts;
 using AnyFontUnity.Core.Detection;
 using AnyFontUnity.Core.Extraction;
@@ -20,6 +22,207 @@ public sealed record RuntimeMergeSummary(
 /// </summary>
 public static class RuntimeInspectMerger
 {
+    private static readonly Regex CoreLogFontDetectedRegex = new(
+        @"\[FONT DETECTED\]\s+name=""(?<name>[^""]*)""\s+norm=""(?<norm>[^""]*)""\s+engine=(?<engine>\S+)\s+atlas=(?<atlas>\S+)\s+\(pt=(?<pt>[0-9.\-]+)\s+scale=(?<scale>[0-9.\-]+)\s+lh=(?<lh>[0-9.\-]+)\s+glyphs=(?<glyphs>[0-9\-]+)\)(?:\s+shader=""(?<shader>[^""]*)"")?",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    public static IReadOnlyList<DetectedRuntimeFont> ParseDetectedFontsFromCoreLog(string coreLogPath)
+    {
+        if (string.IsNullOrWhiteSpace(coreLogPath) || !File.Exists(coreLogPath))
+        {
+            return [];
+        }
+
+        var results = new List<DetectedRuntimeFont>();
+        var seen = new HashSet<(string Engine, string Norm)>();
+
+        try
+        {
+            using var fs = new FileStream(coreLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var reader = new StreamReader(fs);
+            string? line;
+            while ((line = reader.ReadLine()) is not null)
+            {
+                if (!line.Contains("[FONT DETECTED]", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                Match m = CoreLogFontDetectedRegex.Match(line);
+                if (!m.Success)
+                {
+                    continue;
+                }
+
+                string name = m.Groups["name"].Value.Trim();
+                string norm = m.Groups["norm"].Value.Trim();
+                if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(norm))
+                {
+                    continue;
+                }
+
+                if (name.StartsWith("[AFU] ", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(norm))
+                {
+                    norm = FontNameNormalizer.Normalize(name);
+                }
+
+                string engine = m.Groups["engine"].Value.Trim();
+                string atlas = m.Groups["atlas"].Value.Trim();
+                var key = (engine.ToLowerInvariant(), norm.ToLowerInvariant());
+                if (!seen.Add(key))
+                {
+                    continue;
+                }
+
+                float.TryParse(m.Groups["pt"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float pt);
+                if (!float.TryParse(m.Groups["scale"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float scale) || scale <= 0f)
+                {
+                    scale = 1.0f;
+                }
+                float.TryParse(m.Groups["lh"].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out float lh);
+                int.TryParse(m.Groups["glyphs"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int glyphs);
+                string shader = m.Groups["shader"].Success ? m.Groups["shader"].Value.Trim() : string.Empty;
+
+                results.Add(new DetectedRuntimeFont
+                {
+                    Name = name,
+                    NormalizedName = norm,
+                    Engine = engine,
+                    AtlasMode = atlas,
+                    PointSize = pt,
+                    Scale = scale,
+                    LineHeight = lh,
+                    GlyphCount = glyphs,
+                    MaterialShader = shader
+                });
+            }
+        }
+        catch
+        {
+            // Ignore locked or malformed log files during non-critical discovery.
+        }
+
+        return results;
+    }
+
+    public static RuntimeMergeSummary? TryMergeFromGameRuntimeArtifacts(
+        UnityGameInfo gameInfo,
+        string cacheRootDir,
+        bool onlyIfNewerThanManifest = false)
+    {
+        if (gameInfo is null || string.IsNullOrWhiteSpace(gameInfo.GameDirectory) || string.IsNullOrWhiteSpace(cacheRootDir))
+        {
+            return null;
+        }
+
+        try
+        {
+            string afuDir = Path.Combine(gameInfo.GameDirectory, ContractConstants.GameSubdirName);
+            string inspectJsonPath = Path.Combine(afuDir, ContractConstants.InspectFileName);
+            string coreLogPath = Path.Combine(afuDir, ContractConstants.LogsSubdirName, "core.log");
+
+            bool hasInspect = File.Exists(inspectJsonPath);
+            bool hasCoreLog = File.Exists(coreLogPath);
+            if (!hasInspect && !hasCoreLog)
+            {
+                return null;
+            }
+
+            if (onlyIfNewerThanManifest)
+            {
+                DateTime latestWriteUtc = DateTime.MinValue;
+                if (hasInspect)
+                {
+                    latestWriteUtc = File.GetLastWriteTimeUtc(inspectJsonPath);
+                }
+
+                if (hasCoreLog)
+                {
+                    DateTime logWriteUtc = File.GetLastWriteTimeUtc(coreLogPath);
+                    if (logWriteUtc > latestWriteUtc)
+                    {
+                        latestWriteUtc = logWriteUtc;
+                    }
+                }
+
+                FontCacheManifest? existing = StaticFontExtractor.TryLoadManifest(cacheRootDir, gameInfo.GameId);
+                if (existing?.RuntimeProbedAtUtc is DateTimeOffset probedUtc && latestWriteUtc <= probedUtc.UtcDateTime)
+                {
+                    return null;
+                }
+            }
+
+            var mergedFonts = new List<DetectedRuntimeFont>();
+            var seen = new HashSet<(string Engine, string Norm)>();
+            bool loadedInspect = false;
+
+            if (hasInspect)
+            {
+                try
+                {
+                    InspectReport inspectReport = ContractSerializer.ReadInspectReport(inspectJsonPath);
+                    loadedInspect = true;
+                    foreach (DetectedRuntimeFont rt in inspectReport.DetectedFonts)
+                    {
+                        string norm = !string.IsNullOrWhiteSpace(rt.NormalizedName)
+                            ? rt.NormalizedName.Trim()
+                            : FontNameNormalizer.Normalize(rt.Name);
+                        var key = ((rt.Engine ?? string.Empty).Trim().ToLowerInvariant(), norm.ToLowerInvariant());
+                        if (seen.Add(key))
+                        {
+                            mergedFonts.Add(rt);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore malformed inspect.json and fall back to core.log.
+                }
+            }
+
+            if (hasCoreLog)
+            {
+                foreach (DetectedRuntimeFont rt in ParseDetectedFontsFromCoreLog(coreLogPath))
+                {
+                    var key = ((rt.Engine ?? string.Empty).Trim().ToLowerInvariant(), (rt.NormalizedName ?? string.Empty).Trim().ToLowerInvariant());
+                    if (seen.Add(key))
+                    {
+                        mergedFonts.Add(rt);
+                    }
+                }
+            }
+
+            if (mergedFonts.Count == 0)
+            {
+                return null;
+            }
+
+            var report = new InspectReport
+            {
+                SchemaVersion = ContractConstants.SchemaVersion,
+                ProcessName = gameInfo.ExecutableName,
+                Backend = gameInfo.Backend.VariantLabel,
+                Arch = gameInfo.Architecture.ToString().ToLowerInvariant(),
+                DetectedFonts = mergedFonts
+            };
+
+            return MergeIntoCache(
+                gameInfo,
+                report,
+                cacheRootDir,
+                sourceAssetLabel: loadedInspect ? "runtime:inspect.json" : "runtime:core.log");
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public static RuntimeMergeSummary MergeFromInspectFile(
         UnityGameInfo gameInfo,
         string inspectJsonPath,
@@ -36,7 +239,8 @@ public static class RuntimeInspectMerger
     public static RuntimeMergeSummary MergeIntoCache(
         UnityGameInfo gameInfo,
         InspectReport report,
-        string cacheRootDir)
+        string cacheRootDir,
+        string sourceAssetLabel = "runtime:inspect.json")
     {
         ArgumentNullException.ThrowIfNull(gameInfo);
         ArgumentNullException.ThrowIfNull(report);
@@ -176,7 +380,7 @@ public static class RuntimeInspectMerger
                     OriginalName: displayName,
                     NormalizedName: norm,
                     FontKind: kind,
-                    SourceAssetFile: "runtime:inspect.json",
+                    SourceAssetFile: sourceAssetLabel,
                     PathId: 0,
                     TtfRelativePath: ttfRel,
                     AtlasRelativePath: null,

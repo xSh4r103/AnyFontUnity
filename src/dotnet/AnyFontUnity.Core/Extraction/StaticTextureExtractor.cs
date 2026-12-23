@@ -162,7 +162,7 @@ public static class StaticTextureExtractor
 
             if (options.IncludeAddressables)
             {
-                List<string> bundleFiles = EnumerateAddressablesBundles(gameInfo.DataDirectory);
+                List<string> bundleFiles = EnumerateTextureCandidateBundles(gameInfo.GameDirectory, gameInfo.DataDirectory, acc.Warnings);
                 if (options.MaxAddressablesBundles > 0 && bundleFiles.Count > options.MaxAddressablesBundles)
                 {
                     bundleFiles = bundleFiles.Take(options.MaxAddressablesBundles).ToList();
@@ -172,7 +172,10 @@ public static class StaticTextureExtractor
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     string bundlePath = bundleFiles[i];
-                    string relSource = MakeRelativePath(gameInfo.DataDirectory, bundlePath);
+                    string relBase = IsInsideDirectory(bundlePath, gameInfo.DataDirectory)
+                        ? gameInfo.DataDirectory
+                        : gameInfo.GameDirectory;
+                    string relSource = MakeRelativePath(relBase, bundlePath);
                     progress?.Report(new TextureScanProgress(
                         "Addressables",
                         relSource,
@@ -393,7 +396,7 @@ public static class StaticTextureExtractor
             {
                 string bundleRel = textureSourceAssetFile[..splitIdx];
                 string entryName = textureSourceAssetFile[(splitIdx + 2)..];
-                string bundlePath = ResolveDataRelativePath(gameInfo.DataDirectory, bundleRel);
+                string bundlePath = ResolveSourceAssetPath(gameInfo, bundleRel);
                 if (!File.Exists(bundlePath))
                 {
                     errorMessage = $"Bundle file not found: {bundlePath}";
@@ -428,7 +431,7 @@ public static class StaticTextureExtractor
             }
             else
             {
-                string assetPath = ResolveDataRelativePath(gameInfo.DataDirectory, textureSourceAssetFile);
+                string assetPath = ResolveSourceAssetPath(gameInfo, textureSourceAssetFile);
                 if (!File.Exists(assetPath))
                 {
                     errorMessage = $"Asset file not found: {assetPath}";
@@ -1229,6 +1232,26 @@ public static class StaticTextureExtractor
         return resolvedFileName;
     }
 
+    internal static string ResolveSourceAssetPath(UnityGameInfo gameInfo, string relativePath)
+    {
+        string dataCandidate = ResolveDataRelativePath(gameInfo.DataDirectory, relativePath);
+        if (File.Exists(dataCandidate))
+        {
+            return dataCandidate;
+        }
+
+        if (!string.IsNullOrWhiteSpace(gameInfo.GameDirectory))
+        {
+            string gameCandidate = ResolveDataRelativePath(gameInfo.GameDirectory, relativePath);
+            if (File.Exists(gameCandidate))
+            {
+                return gameCandidate;
+            }
+        }
+
+        return dataCandidate;
+    }
+
     private static string ResolveDataRelativePath(string dataDir, string relativePath)
     {
         string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar);
@@ -1276,7 +1299,7 @@ public static class StaticTextureExtractor
 
         int bangIdx = textureSourceAssetFile.IndexOf("!/", StringComparison.Ordinal);
         string sourceRel = bangIdx >= 0 ? textureSourceAssetFile[..bangIdx] : textureSourceAssetFile;
-        string? sourceDir = Path.GetDirectoryName(Path.Combine(gameInfo.DataDirectory, sourceRel.Replace('/', Path.DirectorySeparatorChar)));
+        string? sourceDir = Path.GetDirectoryName(ResolveSourceAssetPath(gameInfo, sourceRel));
         if (!string.IsNullOrEmpty(sourceDir))
         {
             candidates.Add(Path.Combine(sourceDir, fileName));
@@ -1621,46 +1644,184 @@ public static class StaticTextureExtractor
         }
     }
 
-    private static List<string> EnumerateAddressablesBundles(string dataDir)
-    {
-        string saDir = Path.Combine(dataDir, "StreamingAssets");
-        if (!Directory.Exists(saDir))
-        {
-            return [];
-        }
+    private static readonly string[] UiLikelyTextureBundleTokens =
+    [
+        "ui", "icon", "button", "menu", "hud", "title", "help", "sprite", "atlas"
+    ];
 
+    private static readonly string[] NonTextureExternalBundleTokens =
+    [
+        "audio", "sound", "music", "bgm", "voice", "movie", "video",
+        "animation", "anim_", "shader", "ui_font", "font", "config",
+        "eventcube", "scene_materials", "scene_dependencies",
+        "character_material", "effect_dependencies", "lightmap",
+        "cubemap", "skybox"
+    ];
+
+    private static readonly HashSet<string> ExternalTextureBundleFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "AssetBundles", "AssetBundle", "Bundles", "Bundle", "StreamingAssets"
+    };
+
+    private const long MaxExternalTextureBundleBytes = 256L * 1024 * 1024;
+
+    internal static List<string> EnumerateTextureCandidateBundles(
+        string gameDir,
+        string dataDir,
+        List<string>? warnings = null)
+    {
         string[] ignoredExts =
         [
             ".mp4", ".webm", ".avi", ".mov", ".wav", ".ogg", ".mp3", ".bank",
             ".txt", ".json", ".xml", ".csv", ".yaml", ".yml", ".ini", ".cfg",
-            ".dll", ".exe", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga",
-            ".ttf", ".otf", ".srt", ".log", ".meta", ".hash", ".catalog", ".bin"
+            ".dll", ".exe", ".pdb", ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tga",
+            ".ttf", ".otf", ".srt", ".log", ".meta", ".hash", ".catalog", ".bin",
+            ".sheet", ".manifest", ".html", ".md", ".zip", ".rar", ".7z"
         ];
+
+        var searchRoots = new List<string>();
+        var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddRoot(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
+            {
+                return;
+            }
+
+            string full = Path.GetFullPath(path);
+            if (seenRoots.Add(full))
+            {
+                searchRoots.Add(full);
+            }
+        }
+
+        string saDir = Path.Combine(dataDir, "StreamingAssets");
+        string aaDir = Path.Combine(saDir, "aa");
+        AddRoot(saDir);
+
+        if (!string.IsNullOrWhiteSpace(gameDir) && Directory.Exists(gameDir))
+        {
+            try
+            {
+                foreach (string subDir in Directory.EnumerateDirectories(gameDir))
+                {
+                    if (ExternalTextureBundleFolders.Contains(Path.GetFileName(subDir)))
+                    {
+                        AddRoot(subDir);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore inaccessible directories next to the executable.
+            }
+        }
+
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var bundles = new List<string>();
+
+        foreach (string root in searchRoots)
+        {
+            try
+            {
+                foreach (string path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+                {
+                    string full = Path.GetFullPath(path);
+                    if (!seenFiles.Add(full))
+                    {
+                        continue;
+                    }
+
+                    string ext = Path.GetExtension(full);
+                    if (!string.IsNullOrEmpty(ext) && ignoredExts.Contains(ext, StringComparer.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    bool isInAa = IsInsideDirectory(full, aaDir);
+                    if (!isInAa)
+                    {
+                        string stem = Path.GetFileNameWithoutExtension(full);
+                        if (ContainsAnyToken(stem, NonTextureExternalBundleTokens))
+                        {
+                            continue;
+                        }
+
+                        long length;
+                        try
+                        {
+                            length = new FileInfo(full).Length;
+                        }
+                        catch
+                        {
+                            continue;
+                        }
+
+                        if (length > MaxExternalTextureBundleBytes)
+                        {
+                            string relBase = IsInsideDirectory(full, dataDir) ? dataDir : gameDir;
+                            string relName = MakeRelativePath(relBase, full);
+                            long sizeMb = length / (1024L * 1024L);
+                            warnings?.Add($"Skipped oversized external bundle '{relName}' ({sizeMb} MB)");
+                            continue;
+                        }
+                    }
+
+                    if (string.Equals(ext, ".bundle", StringComparison.OrdinalIgnoreCase) ||
+                        HasUnityBundleSignature(full))
+                    {
+                        bundles.Add(full);
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore unreadable directories.
+            }
+        }
+
+        return bundles
+            .OrderByDescending(p => ContainsAnyToken(Path.GetFileNameWithoutExtension(p), UiLikelyTextureBundleTokens))
+            .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static bool ContainsAnyToken(string text, string[] tokens)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        foreach (string token in tokens)
+        {
+            if (text.Contains(token, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsInsideDirectory(string filePath, string dirPath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || string.IsNullOrWhiteSpace(dirPath))
+        {
+            return false;
+        }
 
         try
         {
-            var bundles = new List<string>();
-            foreach (string path in Directory.EnumerateFiles(saDir, "*", SearchOption.AllDirectories))
-            {
-                string ext = Path.GetExtension(path);
-                if (!string.IsNullOrEmpty(ext) && ignoredExts.Contains(ext, StringComparer.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                if (string.Equals(ext, ".bundle", StringComparison.OrdinalIgnoreCase) ||
-                    HasUnityBundleSignature(path))
-                {
-                    bundles.Add(path);
-                }
-            }
-
-            bundles.Sort(StringComparer.OrdinalIgnoreCase);
-            return bundles;
+            string fullFile = Path.GetFullPath(filePath);
+            string fullDir = Path.GetFullPath(dirPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                             + Path.DirectorySeparatorChar;
+            return fullFile.StartsWith(fullDir, StringComparison.OrdinalIgnoreCase);
         }
         catch
         {
-            return [];
+            return false;
         }
     }
 

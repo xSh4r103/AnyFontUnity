@@ -9,6 +9,7 @@ using AnyFontUnity.Core.Contracts;
 using AnyFontUnity.Core.Extraction;
 using AnyFontUnity.Core.Fonts;
 using AnyFontUnity.Core.Management;
+using AnyFontUnity.Core.Probing;
 using AnyFontUnity.UI.Localization;
 using AnyFontUnity.UI.Services;
 using AnyFontUnity.UI.Views;
@@ -912,14 +913,16 @@ public sealed class FontMatcherViewModel : ObservableObject
         ? string.Empty
         : BuildCompatibilityDetailText(_selectedCompatibilityReport);
 
-    public async void EnsureLibraryLoaded()
+    public void EnsureLibraryLoaded()
     {
         if (_hasLoadedLibraryOnce || IsLibraryLoading)
         {
             return;
         }
 
-        await LoadLibraryAsync(forceRescan: false);
+        AsyncTaskHelper.RunSafe(
+            () => LoadLibraryAsync(forceRescan: false),
+            ex => _toastService.ShowError(ex.Message));
     }
 
     public void SyncLibraryGames(GameItemViewModel? preferredSelected)
@@ -1113,6 +1116,14 @@ public sealed class FontMatcherViewModel : ObservableObject
             normalizedName: DefaultFontKey,
             sourceEntry: null);
         _allTargetFonts.Add(defaultTarget);
+
+        if (ActiveGame.GameInfo is not null)
+        {
+            RuntimeInspectMerger.TryMergeFromGameRuntimeArtifacts(
+                ActiveGame.GameInfo,
+                _cacheStore.CacheRootDirectory,
+                onlyIfNewerThanManifest: true);
+        }
 
         FontCacheManifest? manifest = _cacheStore.TryLoadManifest(ActiveGame.GameId);
         _hasScannedManifest = manifest is not null;

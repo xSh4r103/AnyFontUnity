@@ -19,7 +19,7 @@ public sealed class RuntimeProbeTests
             string cacheRoot = Path.Combine(tempRoot, "cache");
             UnityGameInfo game = CreateSyntheticGame(tempRoot, GameArchitecture.X64, ScriptingBackendKind.Mono, []);
 
-            // Pre-seed a static manifest missing ShaderHint on Scavland_2023_2px and having Caveat-Regular TTF.
+            // Pre-seed a static manifest missing ShaderHint on SampleGame_2023_2px and having Caveat-Regular TTF.
             var staticManifest = new FontCacheManifest(
                 SchemaVersion: ContractConstants.SchemaVersion,
                 GameId: game.GameId,
@@ -52,15 +52,15 @@ public sealed class RuntimeProbeTests
                         ShaderHint: null,
                         SourceFontName: "Caveat-Regular"),
                     new ExtractedFontEntry(
-                        Id: "002_Scavland_2023_2px",
-                        OriginalName: "Scavland_2023_2px",
-                        NormalizedName: "Scavland_2023_2px",
+                        Id: "002_SampleGame_2023_2px",
+                        OriginalName: "SampleGame_2023_2px",
+                        NormalizedName: "SampleGame_2023_2px",
                         FontKind: ExtractedFontKind.TextMeshPro,
                         SourceAssetFile: "data.unity3d!/resources.assets",
                         PathId: 20,
                         TtfRelativePath: null,
-                        AtlasRelativePath: "fonts/002_Scavland_2023_2px/atlas.png",
-                        MetricsRelativePath: "fonts/002_Scavland_2023_2px/metrics.json",
+                        AtlasRelativePath: "fonts/002_SampleGame_2023_2px/atlas.png",
+                        MetricsRelativePath: "fonts/002_SampleGame_2023_2px/metrics.json",
                         AtlasWidth: 1024,
                         AtlasHeight: 1024,
                         GlyphCount: 95,
@@ -83,8 +83,8 @@ public sealed class RuntimeProbeTests
                 [
                     new DetectedRuntimeFont
                     {
-                        Name = "Scavland_2023_2px",
-                        NormalizedName = "Scavland_2023_2px",
+                        Name = "SampleGame_2023_2px",
+                        NormalizedName = "SampleGame_2023_2px",
                         Engine = "tmp",
                         AtlasMode = "static",
                         PointSize = 90f,
@@ -105,8 +105,8 @@ public sealed class RuntimeProbeTests
                     },
                     new DetectedRuntimeFont
                     {
-                        Name = "Scavland_Non_Stylized_Font",
-                        NormalizedName = "Scavland_Non_Stylized_Font",
+                        Name = "SampleGame_Plain_Font",
+                        NormalizedName = "SampleGame_Plain_Font",
                         Engine = "tmp",
                         AtlasMode = "static",
                         PointSize = 90f,
@@ -138,11 +138,11 @@ public sealed class RuntimeProbeTests
             Assert.True(summary.Manifest.Fonts[2].SeenAtRuntime);
             Assert.False(summary.Manifest.Fonts[3].SeenAtRuntime);
 
-            ExtractedFontEntry? scav = summary.Manifest.Fonts.FirstOrDefault(f => f.OriginalName == "Scavland_2023_2px");
-            Assert.NotNull(scav);
-            Assert.Equal(FontDiscoverySource.StaticAndRuntime, scav!.DiscoverySource);
-            Assert.Equal("TextMeshPro/Bitmap", scav.ShaderHint);
-            Assert.Equal(90f, scav.RuntimePointSize);
+            ExtractedFontEntry? sample = summary.Manifest.Fonts.FirstOrDefault(f => f.OriginalName == "SampleGame_2023_2px");
+            Assert.NotNull(sample);
+            Assert.Equal(FontDiscoverySource.StaticAndRuntime, sample!.DiscoverySource);
+            Assert.Equal("TextMeshPro/Bitmap", sample.ShaderHint);
+            Assert.Equal(90f, sample.RuntimePointSize);
 
             ExtractedFontEntry? caveatSdf = summary.Manifest.Fonts.FirstOrDefault(f => f.OriginalName == "Caveat-Regular SDF");
             Assert.NotNull(caveatSdf);

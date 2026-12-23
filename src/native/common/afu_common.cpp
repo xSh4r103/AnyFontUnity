@@ -4,7 +4,7 @@
 namespace afu {
 
 const char* GetBuildVersion() {
-    return "2.0.0-beta.6";
+    return "2.0.0-beta.7";
 }
 
 const char* GetArchName() {
@@ -21,7 +21,7 @@ std::string BuildSelfCheckJson() {
     nlohmann::json j = {
         {"version", GetBuildVersion()},
         {"arch", GetArchName()},
-        {"milestone", "M0.1"}
+        {"milestone", "v2.0"}
     };
     return j.dump();
 }

@@ -1,5 +1,7 @@
 using AnyFontUnity.Core.Contracts;
+using AnyFontUnity.Core.Detection;
 using AnyFontUnity.Core.Extraction;
+using AnyFontUnity.Core.Probing;
 using Xunit;
 
 namespace AnyFontUnity.Tests;
@@ -179,5 +181,148 @@ public sealed class FontScannerTests : IDisposable
         Assert.Equal(LanguageSupportStatus.Supported, report.Languages.First(l => l.Code == "vi").Status);
         Assert.Equal(LanguageSupportStatus.Supported, report.Languages.First(l => l.Code == "ru").Status);
         Assert.Equal(LanguageSupportStatus.Unsupported, report.Languages.First(l => l.Code == "zh-CN").Status);
+    }
+
+    [Fact]
+    public void StaticFontExtractor_EnumerateFontCandidateBundles_FindsExternalAssetBundlesAndSkipsHugeNonFontMedia()
+    {
+        string gameDir = Path.Combine(_tempCacheRoot, "fake_pow");
+        string dataDir = Path.Combine(gameDir, "FakeGame_Data");
+        string streamingDir = Path.Combine(dataDir, "StreamingAssets");
+        string extBundlesDir = Path.Combine(gameDir, "AssetBundles");
+        Directory.CreateDirectory(streamingDir);
+        Directory.CreateDirectory(extBundlesDir);
+
+        byte[] unityFsHeader = [.. "UnityFS"u8, 0, 0, 0, 0, 6];
+        string uiFont = Path.Combine(extBundlesDir, "ui_font");
+        string ui0 = Path.Combine(extBundlesDir, "ui_0");
+        string audio = Path.Combine(extBundlesDir, "audio");
+        string imageUi0 = Path.Combine(extBundlesDir, "image_ui_0");
+        string sheet = Path.Combine(extBundlesDir, "AssetBundleSheet.sheet");
+
+        File.WriteAllBytes(uiFont, unityFsHeader);
+        File.WriteAllBytes(ui0, unityFsHeader);
+        File.WriteAllBytes(audio, unityFsHeader);
+        File.WriteAllBytes(imageUi0, unityFsHeader);
+        File.WriteAllBytes(sheet, [1, 2, 3, 4, 5, 6, 7, 8]);
+
+        List<string> found = StaticFontExtractor.EnumerateFontCandidateBundles(gameDir, dataDir);
+
+        Assert.Equal(2, found.Count);
+        Assert.Equal(Path.GetFullPath(uiFont), found[0]);
+        Assert.Equal(Path.GetFullPath(ui0), found[1]);
+        Assert.DoesNotContain(found, p => p.EndsWith("audio", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(found, p => p.EndsWith("image_ui_0", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(found, p => p.EndsWith(".sheet", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void RuntimeInspectMerger_ParseDetectedFontsFromCoreLog_ExtractsLegacyAndTmpAndIgnoresAfuPrefix()
+    {
+        string logPath = Path.Combine(_tempCacheRoot, "core.log");
+        Directory.CreateDirectory(_tempCacheRoot);
+        File.WriteAllLines(logPath,
+        [
+            "[2026-12-22 13:43:25.763 UTC][INFO][INSPECT] [FONT DETECTED] name=\"Arial\" norm=\"Arial\" engine=legacy_ui atlas=dynamic (pt=16.0 scale=1.00 lh=18.0 glyphs=0) shader=\"GUI/Text Shader\"",
+            "[2026-12-22 13:43:26.000 UTC][INFO][INSPECT] [FONT DETECTED] name=\"Arial\" norm=\"Arial\" engine=legacy_ui atlas=dynamic (pt=20.0 scale=1.00 lh=22.0 glyphs=0) shader=\"GUI/Text Shader\"",
+            "[2026-12-22 13:43:27.000 UTC][INFO][INSPECT] [FONT DETECTED] name=\"[AFU] Neucha\" norm=\"Neucha\" engine=legacy_ui atlas=dynamic (pt=16.0 scale=1.00 lh=18.0 glyphs=0) shader=\"GUI/Text Shader\"",
+            "[2026-12-22 13:43:28.000 UTC][INFO][INSPECT] [FONT DETECTED] name=\"NotoSans SDF\" norm=\"NotoSans\" engine=tmp atlas=dynamic (pt=42.0 scale=1.00 lh=48.5 glyphs=128) shader=\"TextMeshPro/Distance Field\""
+        ]);
+
+        IReadOnlyList<DetectedRuntimeFont> parsed = RuntimeInspectMerger.ParseDetectedFontsFromCoreLog(logPath);
+
+        Assert.Equal(2, parsed.Count);
+        Assert.Equal("Arial", parsed[0].Name);
+        Assert.Equal("legacy_ui", parsed[0].Engine);
+        Assert.Equal(16.0f, parsed[0].PointSize);
+        Assert.Equal(18.0f, parsed[0].LineHeight);
+        Assert.Equal("GUI/Text Shader", parsed[0].MaterialShader);
+
+        Assert.Equal("NotoSans SDF", parsed[1].Name);
+        Assert.Equal("tmp", parsed[1].Engine);
+        Assert.Equal(128, parsed[1].GlyphCount);
+    }
+
+    [Fact]
+    public void RuntimeInspectMerger_TryMergeFromGameRuntimeArtifacts_MergesCoreLogAndRespectsOnlyIfNewer()
+    {
+        string gameDir = Path.Combine(_tempCacheRoot, "game_runtime");
+        string dataDir = Path.Combine(gameDir, "TestGame_Data");
+        string logsDir = Path.Combine(gameDir, "AnyFontUnity", "logs");
+        Directory.CreateDirectory(dataDir);
+        Directory.CreateDirectory(logsDir);
+
+        string coreLog = Path.Combine(logsDir, "core.log");
+        File.WriteAllText(
+            coreLog,
+            "[2026-12-22 13:43:25.763 UTC][INFO][INSPECT] [FONT DETECTED] name=\"Arial\" norm=\"Arial\" engine=legacy_ui atlas=dynamic (pt=16.0 scale=1.00 lh=18.0 glyphs=0) shader=\"GUI/Text Shader\"\n");
+
+        const string gameId = "pow_merge_test";
+        var staticEntry = new ExtractedFontEntry(
+            Id: "001_arial_effecttool",
+            OriginalName: "arial effecttool",
+            NormalizedName: "arial effecttool",
+            FontKind: ExtractedFontKind.UnityFont,
+            SourceAssetFile: "resources.assets",
+            PathId: 42,
+            TtfRelativePath: null,
+            AtlasRelativePath: null,
+            MetricsRelativePath: null,
+            AtlasWidth: 0,
+            AtlasHeight: 0,
+            GlyphCount: 0,
+            CharacterCount: 0,
+            AtlasPopulationMode: "Dynamic",
+            IsDynamicEmpty: false,
+            ShaderHint: null,
+            SourceFontName: null);
+
+        var staticManifest = new FontCacheManifest(
+            SchemaVersion: ContractConstants.SchemaVersion,
+            GameId: gameId,
+            DisplayName: "TestGame",
+            UnityVersion: "2018.4.32f1",
+            Backend: "MonoBleedingEdge",
+            ScannedAtUtc: DateTimeOffset.UtcNow.AddMinutes(-5),
+            ScannedAssetFiles: 1,
+            ScannedBundleFiles: 0,
+            ElapsedMilliseconds: 100,
+            IncludeAddressables: true,
+            Fonts: [staticEntry],
+            Warnings: []);
+        StaticFontExtractor.SaveManifest(_tempCacheRoot, staticManifest);
+
+        var gameInfo = new UnityGameInfo(
+            GameId: gameId,
+            DisplayName: "TestGame",
+            CompanyName: null,
+            GameDirectory: gameDir,
+            ExecutablePath: Path.Combine(gameDir, "TestGame.exe"),
+            ExecutableName: "TestGame.exe",
+            DataDirectory: dataDir,
+            Architecture: GameArchitecture.X64,
+            UnityVersion: UnityVersionInfo.Unknown,
+            Backend: new ScriptingBackendInfo(ScriptingBackendKind.Mono, "MonoBleedingEdge", null, false, null, null),
+            TextEngine: new TextEngineInfo(TextEngineKind.LegacyUi, "Legacy", false, false, false, true, false, []),
+            AssetLayout: new AssetLayoutInfo(AssetLayoutKind.LooseAssets, false, false, false, 1),
+            PatchStatus: new PatchStatusInfo(true, "version.dll", true, false, false, true, "version.dll", [], []));
+
+        RuntimeMergeSummary? first = RuntimeInspectMerger.TryMergeFromGameRuntimeArtifacts(
+            gameInfo,
+            _tempCacheRoot,
+            onlyIfNewerThanManifest: false);
+        Assert.NotNull(first);
+        Assert.Equal(1, first!.AddedRuntimeOnlyCount);
+        Assert.Equal(2, first.Manifest.Fonts.Count);
+
+        ExtractedFontEntry arial = first.Manifest.Fonts.Single(f => f.OriginalName == "Arial");
+        Assert.True(arial.SeenAtRuntime);
+        Assert.Equal("runtime:core.log", arial.SourceAssetFile);
+
+        RuntimeMergeSummary? second = RuntimeInspectMerger.TryMergeFromGameRuntimeArtifacts(
+            gameInfo,
+            _tempCacheRoot,
+            onlyIfNewerThanManifest: true);
+        Assert.Null(second);
     }
 }

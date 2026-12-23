@@ -310,7 +310,27 @@ public sealed class RuntimeProbeSession : IDisposable
     {
         var notes = new List<string>();
         InspectReport? report = TryReadInspectSafely();
+        string sourceAssetLabel = "runtime:inspect.json";
         RuntimeMergeSummary? mergeSummary = null;
+
+        if (report is null || report.DetectedFonts.Count == 0)
+        {
+            string coreLogPath = Path.Combine(AfuDirectoryPath, ContractConstants.LogsSubdirName, "core.log");
+            IReadOnlyList<DetectedRuntimeFont> logFonts = RuntimeInspectMerger.ParseDetectedFontsFromCoreLog(coreLogPath);
+            if (logFonts.Count > 0)
+            {
+                report = new InspectReport
+                {
+                    SchemaVersion = ContractConstants.SchemaVersion,
+                    ProcessName = GameInfo.ExecutableName,
+                    Backend = GameInfo.Backend.VariantLabel,
+                    Arch = GameInfo.Architecture.ToString().ToLowerInvariant(),
+                    DetectedFonts = logFonts.ToList()
+                };
+                sourceAssetLabel = "runtime:core.log";
+                notes.Add($"Recovered {logFonts.Count} runtime font(s) from core.log.");
+            }
+        }
 
         if (report is null)
         {
@@ -326,7 +346,7 @@ public sealed class RuntimeProbeSession : IDisposable
 
         if (mergeIntoCache)
         {
-            mergeSummary = RuntimeInspectMerger.MergeIntoCache(GameInfo, report, _options.CacheRootDirectory);
+            mergeSummary = RuntimeInspectMerger.MergeIntoCache(GameInfo, report, _options.CacheRootDirectory, sourceAssetLabel);
             notes.Add($"Merged {mergeSummary.TotalRuntimeFonts} runtime fonts into cache (enriched={mergeSummary.EnrichedExistingCount}, added={mergeSummary.AddedRuntimeOnlyCount}, linkedTtf={mergeSummary.LinkedTtfCount}).");
         }
 

@@ -176,10 +176,10 @@ public sealed class TextureReplacerViewModel : ObservableObject
 
     private readonly List<TextureTargetItemViewModel> _allEntries = [];
 
-    private readonly RelayCommand _scanTexturesCommand;
+    private readonly AsyncRelayCommand _scanTexturesCommand;
     private readonly RelayCommand _cancelScanCommand;
     private readonly RelayCommand _exportSelectedCommand;
-    private readonly RelayCommand _exportFilteredBatchCommand;
+    private readonly AsyncRelayCommand _exportFilteredBatchCommand;
     private readonly RelayCommand _importReplacementCommand;
     private readonly RelayCommand _reloadReplacementCommand;
     private readonly RelayCommand _clearReplacementCommand;
@@ -233,10 +233,16 @@ public sealed class TextureReplacerViewModel : ObservableObject
         _getUnsavedFontRules = getUnsavedFontRules;
 
         GoToLibraryCommand = new RelayCommand(_navigateLibraryCallback);
-        _scanTexturesCommand = new RelayCommand(StartTextureScan, () => ActiveGame is not null && !IsScanning);
+        _scanTexturesCommand = new AsyncRelayCommand(
+            StartTextureScanAsync,
+            () => ActiveGame is not null && !IsScanning,
+            ex => _toastService.ShowError(_loc.Format("Toast.TextureScanFailed", ex.Message)));
         _cancelScanCommand = new RelayCommand(CancelTextureScan, () => IsScanning);
         _exportSelectedCommand = new RelayCommand(ExportSelectedPng, () => SelectedEntry is not null && ActiveGame?.GameInfo is not null && !IsScanning);
-        _exportFilteredBatchCommand = new RelayCommand(ExportFilteredBatch, () => FilteredEntries.Count > 0 && ActiveGame?.GameInfo is not null && !IsScanning);
+        _exportFilteredBatchCommand = new AsyncRelayCommand(
+            ExportFilteredBatchAsync,
+            () => FilteredEntries.Count > 0 && ActiveGame?.GameInfo is not null && !IsScanning,
+            ex => _toastService.ShowError(_loc.Format("Toast.TextureExportFailed", ex.Message)));
         _importReplacementCommand = new RelayCommand(BrowseAndAssignPng, () => SelectedEntry is not null && !IsScanning);
         _reloadReplacementCommand = new RelayCommand(ReloadSelectedReplacementPng, () => SelectedEntry is { HasAssignment: true });
         _clearReplacementCommand = new RelayCommand(ClearSelectedAssignment, () => SelectedEntry is { HasAssignment: true });
@@ -302,7 +308,7 @@ public sealed class TextureReplacerViewModel : ObservableObject
             if (SetProperty(ref _selectedEntry, value))
             {
                 NotifySelectedEntryChanged();
-                LoadOriginalPreviewAsync(value);
+                LoadOriginalPreview(value);
                 RefreshReplacementPreview();
                 RaiseCommandStates();
             }
@@ -732,7 +738,7 @@ public sealed class TextureReplacerViewModel : ObservableObject
         FilterApplied?.Invoke();
     }
 
-    private async void StartTextureScan()
+    private async Task StartTextureScanAsync()
     {
         if (ActiveGame?.GameInfo is null || IsScanning)
         {
@@ -793,7 +799,12 @@ public sealed class TextureReplacerViewModel : ObservableObject
         _scanCts?.Cancel();
     }
 
-    private async void LoadOriginalPreviewAsync(TextureTargetItemViewModel? item)
+    private void LoadOriginalPreview(TextureTargetItemViewModel? item)
+    {
+        AsyncTaskHelper.RunSafe(() => LoadOriginalPreviewTaskAsync(item));
+    }
+
+    private async Task LoadOriginalPreviewTaskAsync(TextureTargetItemViewModel? item)
     {
         _previewCts?.Cancel();
         OriginalPreviewBitmap = null;
@@ -902,7 +913,7 @@ public sealed class TextureReplacerViewModel : ObservableObject
         }
     }
 
-    private async void ExportFilteredBatch()
+    private async Task ExportFilteredBatchAsync()
     {
         if (ActiveGame?.GameInfo is null || FilteredEntries.Count == 0 || IsScanning)
         {

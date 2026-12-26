@@ -1758,12 +1758,13 @@ public static class StaticTextureExtractor
                             continue;
                         }
 
-                        if (length > MaxExternalTextureBundleBytes)
+                        if (length > MaxExternalTextureBundleBytes &&
+                            IsOversizedCompressedBundle(full, MaxExternalTextureBundleBytes))
                         {
                             string relBase = IsInsideDirectory(full, dataDir) ? dataDir : gameDir;
                             string relName = MakeRelativePath(relBase, full);
                             long sizeMb = length / (1024L * 1024L);
-                            warnings?.Add($"Skipped oversized external bundle '{relName}' ({sizeMb} MB)");
+                            warnings?.Add($"Skipped oversized compressed external bundle '{relName}' ({sizeMb} MB)");
                             continue;
                         }
                     }
@@ -1785,6 +1786,51 @@ public static class StaticTextureExtractor
             .OrderByDescending(p => ContainsAnyToken(Path.GetFileNameWithoutExtension(p), UiLikelyTextureBundleTokens))
             .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    internal static bool IsOversizedCompressedBundle(string filePath, long maxDecompressedMetadataBytes)
+    {
+        if (!HasUnityBundleSignature(filePath))
+        {
+            return true;
+        }
+
+        AssetsManager manager = CreateConfiguredManager();
+        try
+        {
+            BundleFileInstance bunInst = manager.LoadBundleFile(filePath, unpackIfPacked: false);
+            if (bunInst.file.DataIsCompressed)
+            {
+                return true;
+            }
+
+            long metadataBytes = 0;
+            foreach (AssetBundleDirectoryInfo dirEntry in bunInst.file.BlockAndDirInfo.DirectoryInfos)
+            {
+                if (!dirEntry.IsSerialized ||
+                    dirEntry.Name.EndsWith(".resS", StringComparison.OrdinalIgnoreCase) ||
+                    dirEntry.Name.EndsWith(".resource", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                metadataBytes += Math.Max(0L, dirEntry.DecompressedSize);
+                if (metadataBytes > maxDecompressedMetadataBytes)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        catch
+        {
+            return true;
+        }
+        finally
+        {
+            manager.UnloadAll(unloadClassData: false);
+        }
     }
 
     private static bool ContainsAnyToken(string text, string[] tokens)

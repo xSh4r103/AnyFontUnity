@@ -198,6 +198,8 @@ public static class StaticFontExtractor
                 SourceFontName: item.SourceFontName));
         }
 
+        TryAppendBuiltInUnityArial(gameInfo, fontsRootDir, manifestEntries);
+
         sw.Stop();
         var manifest = new FontCacheManifest(
             SchemaVersion: ContractConstants.SchemaVersion,
@@ -1983,6 +1985,64 @@ public static class StaticFontExtractor
             .OrderByDescending(p => ContainsAnyToken(Path.GetFileNameWithoutExtension(p), FontLikelyBundleTokens))
             .ThenBy(p => p, StringComparer.OrdinalIgnoreCase)
             .ToList();
+    }
+
+    private static void TryAppendBuiltInUnityArial(
+        UnityGameInfo gameInfo,
+        string fontsRootDir,
+        List<ExtractedFontEntry> manifestEntries)
+    {
+        if (!gameInfo.TextEngine.HasLegacyUi || gameInfo.TextEngine.Kind == TextEngineKind.Unknown)
+        {
+            return;
+        }
+
+        if (manifestEntries.Any(e =>
+                e.FontKind == ExtractedFontKind.UnityFont &&
+                (string.Equals(e.NormalizedName, "Arial", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(e.OriginalName, "Arial", StringComparison.OrdinalIgnoreCase))))
+        {
+            return;
+        }
+
+        string safeFolder = $"{manifestEntries.Count + 1:D3}_Arial";
+        string fontDirRel = Path.Combine("fonts", safeFolder).Replace('\\', '/');
+        string fontDirAbs = Path.Combine(fontsRootDir, safeFolder);
+        Directory.CreateDirectory(fontDirAbs);
+
+        string? ttfRel = null;
+        try
+        {
+            string winArial = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), "arial.ttf");
+            if (File.Exists(winArial))
+            {
+                File.Copy(winArial, Path.Combine(fontDirAbs, "font.ttf"), overwrite: true);
+                ttfRel = $"{fontDirRel}/font.ttf";
+            }
+        }
+        catch
+        {
+            ttfRel = null;
+        }
+
+        manifestEntries.Add(new ExtractedFontEntry(
+            Id: safeFolder,
+            OriginalName: "Arial",
+            NormalizedName: "Arial",
+            FontKind: ExtractedFontKind.UnityFont,
+            SourceAssetFile: "unity builtin resources",
+            PathId: 0,
+            TtfRelativePath: ttfRel,
+            AtlasRelativePath: null,
+            MetricsRelativePath: null,
+            AtlasWidth: 0,
+            AtlasHeight: 0,
+            GlyphCount: 0,
+            CharacterCount: 0,
+            AtlasPopulationMode: "Built-in",
+            IsDynamicEmpty: false,
+            ShaderHint: "GUI/Text Shader",
+            SourceFontName: "Arial"));
     }
 
     private static bool ContainsAnyToken(string text, string[] tokens)

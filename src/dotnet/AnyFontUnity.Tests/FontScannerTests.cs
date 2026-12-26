@@ -325,4 +325,37 @@ public sealed class FontScannerTests : IDisposable
             onlyIfNewerThanManifest: true);
         Assert.Null(second);
     }
+
+    [Fact]
+    public void StaticFontExtractor_ExtractToCache_IncludesBuiltInArialForLegacyUiGamesWithoutRuntimeLogs()
+    {
+        string gameDir = Path.Combine(_tempCacheRoot, "fresh_legacy_game");
+        string dataDir = Path.Combine(gameDir, "FreshLegacy_Data");
+        Directory.CreateDirectory(dataDir);
+
+        var gameInfo = new UnityGameInfo(
+            GameId: "fresh_legacy_01",
+            DisplayName: "FreshLegacy",
+            CompanyName: null,
+            GameDirectory: gameDir,
+            ExecutablePath: Path.Combine(gameDir, "FreshLegacy.exe"),
+            ExecutableName: "FreshLegacy.exe",
+            DataDirectory: dataDir,
+            Architecture: GameArchitecture.X64,
+            UnityVersion: UnityVersionInfo.Unknown,
+            Backend: new ScriptingBackendInfo(ScriptingBackendKind.Mono, "MonoBleedingEdge", null, false, null, null),
+            TextEngine: new TextEngineInfo(TextEngineKind.LegacyUi, "Legacy", false, false, false, true, false, []),
+            AssetLayout: new AssetLayoutInfo(AssetLayoutKind.LooseAssets, false, false, false, 0),
+            PatchStatus: new PatchStatusInfo(false, null, false, false, false, false, "version.dll", [], []));
+
+        var options = new FontScanOptions(CacheRootDirectory: _tempCacheRoot, IncludeAddressables: false);
+        FontCacheManifest manifest = StaticFontExtractor.ExtractToCache(gameInfo, options);
+
+        ExtractedFontEntry arial = Assert.Single(manifest.Fonts);
+        Assert.Equal("Arial", arial.OriginalName);
+        Assert.Equal(ExtractedFontKind.UnityFont, arial.FontKind);
+        Assert.Equal("unity builtin resources", arial.SourceAssetFile);
+        Assert.Equal("Built-in", arial.AtlasPopulationMode);
+        Assert.False(arial.IsDynamicEmpty);
+    }
 }

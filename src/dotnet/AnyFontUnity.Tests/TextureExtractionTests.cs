@@ -705,5 +705,7 @@ public sealed class TextureExtractionTests : IDisposable
 
         Assert.Equal(dataAsset, StaticTextureExtractor.ResolveSourceAssetPath(gameInfo, "resources.assets"));
         Assert.Equal(ui0, StaticTextureExtractor.ResolveSourceAssetPath(gameInfo, "AssetBundles/ui_0"));
+        Assert.True(StaticTextureExtractor.IsOversizedCompressedBundle(sheet, 256L * 1024 * 1024));
+        Assert.True(StaticTextureExtractor.IsOversizedCompressedBundle(ui0, 256L * 1024 * 1024));
     }
 }
